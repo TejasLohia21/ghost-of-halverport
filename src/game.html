@@ -95,10 +95,10 @@ details ul{padding-left:18px;margin:6px 0;font-size:14px}
 .tg.sel{fill:var(--acc);fill-opacity:.45;stroke-width:5}
 @keyframes pulse{from{stroke-opacity:1}to{stroke-opacity:.35}}
 .poss{fill:#8a52d6;fill-opacity:.2;stroke:#8a52d6;stroke-opacity:.55;stroke-dasharray:3 3}
-.pin{transition:transform .5s cubic-bezier(.3,.7,.2,1);pointer-events:none}
+.pin{pointer-events:none}
 .pin text{font:800 12px Archivo,sans-serif;text-anchor:middle;dominant-baseline:central}
 .dist{font:900 44px "Big Shoulders Display",sans-serif;fill:var(--ink);opacity:.09;text-anchor:middle;letter-spacing:.08em}
-@media(prefers-reduced-motion:reduce){.pin{transition:none}.tg{animation:none}}
+@media(prefers-reduced-motion:reduce){.tg{animation:none}}
 </style>
 </head>
 <body>
@@ -277,14 +277,29 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const CTRL = { host: 'You', guest: 'Friend', npc: 'Computer' };
 
 // ---------- app state ----------
-const Me = { dev: null, screen: 'home', code: '', sel: null, dbl: false, peek: false, pending: null, zoom: 1, showPoss: false, friendSeen: 0, lastTurnKey: '' };
+const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) { return ''; } };
+// one id per browser tab (so a refresh rejoins the same piece), one remembered name per phone
+const myId = (() => { try { let v = sessionStorage.getItem('ghId'); if (!v) { v = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('ghId', v); } return v; } catch (e) { return Math.random().toString(36).slice(2, 10); } })();
+const Me = { dev: null, screen: 'home', code: '', sel: null, dbl: false, peek: false, pending: null, zoom: 1, showPoss: false, lastTurnKey: '', name: store('ghName'), guests: {} };
+let Names = {};             // friend id -> name, as the host knows them
+const ID_RE = /^[a-z0-9]{3,16}$/;
+const isFriend = c => typeof c === 'string' && c.startsWith('p:');
+const online = id => Me.guests[id] && Date.now() - Me.guests[id].seen < 10000;
+function ctrlName(c) {
+  if (c === Me.dev) return 'You';
+  if (c === 'npc') return 'Computer';
+  if (c === 'open') return 'Open seat';
+  if (c === 'host') return 'Host';
+  if (isFriend(c)) return Names[c.slice(2)] || 'Friend';
+  return 'Computer';
+}
 let G = null;               // host: full state. guest: view received from host
-let lobby = { n: 4, ctrl: ['host', 'guest', 'npc', 'npc', 'npc', 'npc'] };
+let lobby = { n: 4, ctrl: ['host', 'open', 'npc', 'npc', 'npc', 'npc'] };
 let npcTimer = 0;
 
 // ---------- network: Claude room, local server, or none ----------
 const Net = {
-  kind: 'none', room: null, r: null, es: null, id: Math.random().toString(36).slice(2), h: {},
+  kind: 'none', room: null, r: null, es: null, id: myId, h: {},
   on(t, f) { this.h[t] = f; },
   async init() {
     if (window.claude && typeof window.claude.use === 'function') {
@@ -300,7 +315,7 @@ const Net = {
   peerOpts: { config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' },
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' }] } },
   hostId: code => 'ghosthalverport-' + code.toLowerCase(),
-  wire(c) { c.on('data', m => { if (m && typeof m === 'object' && typeof m.topic === 'string') this.h[m.topic]?.(m.data); }); },
+  wire(c) { c.on('data', m => { if (m && typeof m === 'object' && typeof m.topic === 'string') this.h[m.topic]?.(m.data, c); }); },
   openPeer(id) {
     return new Promise((ok, bad) => {
       const p = id ? new window.Peer(id, this.peerOpts) : new window.Peer(this.peerOpts);
@@ -351,7 +366,7 @@ const Net = {
       const out = Me.dev === 'host' ? this.conns : this.conn ? [this.conn] : [];
       for (const c of out) { try { if (c.open) c.send({ topic, data }); } catch (e) {} }
       // a guest whose link dropped (phone slept, app switched) quietly reconnects
-      if (Me.dev === 'guest' && !this.conn && Date.now() - this.lastTry > 5000) {
+      if (Me.dev !== 'host' && !this.conn && Date.now() - this.lastTry > 5000) {
         if (this.peer.disconnected && !this.peer.destroyed) try { this.peer.reconnect(); } catch (e) {}
         this.connectToHost().catch(() => {});
       }
@@ -387,6 +402,16 @@ function drawBoard() {
     <g>${P.map(([x, y], i) => { const t = type(i); return `<g class="st" data-to="${i}"><circle class="b" cx="${x}" cy="${y}" r="${t === 'metro' ? 14 : 12.5}" stroke="${t === 'cab' ? 'var(--cab)' : `var(--${t})`}" ${t === 'metro' ? 'stroke-width="5"' : ''}/><text x="${x}" y="${y}">${i + 1}</text></g>`; }).join('')}</g>
     <g id="tgL"></g><g id="pinL"></g>`;
 }
+// pins are placed with the SVG transform attribute in board units, so they sit exactly on their station in every browser
+function movePin(g, x, y) {
+  const fx = g._x ?? x, fy = g._y ?? y; g._x = x; g._y = y;
+  cancelAnimationFrame(g._raf);
+  const put = (a, b) => g.setAttribute('transform', `translate(${a.toFixed(1)} ${b.toFixed(1)})`);
+  if ((fx === x && fy === y) || matchMedia('(prefers-reduced-motion: reduce)').matches) return put(x, y);
+  const t0 = performance.now();
+  const step = now => { const k = Math.min(1, (now - t0) / 500), e = 1 - (1 - k) ** 3; put(fx + (x - fx) * e, fy + (y - fy) * e); if (k < 1) g._raf = requestAnimationFrame(step); };
+  g._raf = requestAnimationFrame(step);
+}
 const pinPath = 'M0 0C-7-10-13-16-13-25A13 13 0 1 1 13-25C13-16 7-10 0 0Z';
 function pinsFor(V) {
   const L = $('pinL');
@@ -407,7 +432,7 @@ function pinsFor(V) {
     } else if (w.seen) g.querySelector('text').textContent = w.label;
     const [x, y] = P[w.pos];
     const stack = want.filter(o => o.pos === w.pos), idx = stack.indexOf(w);
-    g.style.transform = `translate(${x + (stack.length > 1 ? (idx - (stack.length - 1) / 2) * 16 : 0)}px,${y - 6}px)`;
+    movePin(g, x + (stack.length > 1 ? (idx - (stack.length - 1) / 2) * 16 : 0), y - 4);
   }
 }
 
@@ -461,7 +486,8 @@ const andJoin = a => { a = a.map(n => n === 'The Ghost' ? 'the Ghost' : n); retu
 function roleHTML(V, lobbyPhase) {
   if (!Me.dev) return '';
   const me = mySeats(V);
-  if (!me.length) return `<div class="role"><div><b>You are watching</b><span>None of the pieces are yours in this game.</span></div></div>`;
+  if (!me.length) return lobbyPhase && Me.dev !== 'host' ? `<div class="role"><div><b>You\u2019re in, ${esc(Me.name || 'friend')}</b><span>No piece yet. Ask the host to give you one.</span></div></div>`
+    : `<div class="role"><div><b>You are watching</b><span>None of the pieces are yours in this game.</span></div></div>`;
   const ghost = me.some(x => x.i === 0), insp = me.some(x => x.i > 0);
   const goal = ghost && insp ? 'You play both sides here, so hide the screen when the Ghost moves.'
     : ghost ? 'Stay hidden until round 24. Only you can see where you are.'
@@ -495,6 +521,7 @@ function homeHTML() {
     <p class="mute">${esc(netLine())}</p>
     <div class="row"><button class="btn pri" data-a="host">Host a game</button></div>
     <h3 style="margin-top:16px">Join a friend</h3>
+    <div class="row" style="margin-bottom:8px"><input class="codein" id="namein" maxlength="16" placeholder="Your name" autocomplete="nickname" aria-label="Your name" value="${esc(Me.name)}" style="width:12em;letter-spacing:0;text-transform:none;font-size:18px" ${Net.online ? '' : 'disabled'}></div>
     <div class="row"><input class="codein" id="codein" maxlength="4" placeholder="CODE" autocomplete="off" aria-label="Game code" ${Net.online ? '' : 'disabled'}>
     <button class="btn" data-a="join" ${Net.online ? '' : 'disabled'}>Join</button></div>
     <p class="mute" id="joinmsg"></p></div>${rulesHTML(true)}`;
@@ -508,32 +535,49 @@ function rulesHTML(open) {
     <li>Tickets the inspectors spend go to the Ghost. Inspectors win by landing on the Ghost. The Ghost wins by lasting 24 rounds.</li></ul></details>`;
 }
 const PRESETS = [
-  ['You are the Ghost', 'Friend and computers hunt you', ['host', 'guest', 'npc', 'npc', 'npc', 'npc']],
-  ['Friend is the Ghost', 'You and computers hunt', ['guest', 'host', 'npc', 'npc', 'npc', 'npc']],
-  ['Team up', 'You two hunt a computer Ghost', ['npc', 'host', 'guest', 'npc', 'npc', 'npc']],
-  ['Solo', 'You hunt a computer Ghost', ['npc', 'host', 'npc', 'npc', 'npc', 'npc']]];
+  ['You are the Ghost', 'Friends and computers hunt you'],
+  ['A friend is the Ghost', 'You and the others hunt'],
+  ['Team up', 'You and friends hunt a computer Ghost'],
+  ['Solo', 'You hunt a computer Ghost']];
+function applyPreset(k) {
+  const fr = Object.keys(Me.guests).filter(online).map(id => 'p:' + id);
+  let ghost, insp;
+  if (k === 0) { ghost = 'host'; insp = fr.length ? fr : ['open']; }
+  else if (k === 1) { ghost = fr[0] || 'open'; insp = ['host', ...fr.slice(1)]; }
+  else if (k === 2) { ghost = 'npc'; insp = ['host', ...(fr.length ? fr : ['open'])]; }
+  else { ghost = 'npc'; insp = ['host']; }
+  if (!Net.online) { ghost = ghost === 'open' ? 'npc' : ghost; insp = insp.filter(c => c !== 'open'); }
+  lobby.n = Math.min(5, Math.max(lobby.n, insp.length));
+  lobby.ctrl = [ghost, ...insp, 'npc', 'npc', 'npc', 'npc', 'npc'].slice(0, 6);
+}
 function lobbyHTML(V) {
   const host = Me.dev === 'host';
   const cfg = host ? lobby : (V && V.cfg) || lobby;
-  const friendOn = Date.now() - Me.friendSeen < 10000;
-  const needsFriend = cfg.ctrl.slice(0, cfg.n + 1).includes('guest');
+  const seats = cfg.ctrl.slice(0, cfg.n + 1);
+  const openN = seats.filter(c => c === 'open').length;
+  const here = Object.keys(Me.guests).filter(online);
   const seatNames = ['The Ghost', ...INSP.slice(0, cfg.n).map(x => 'Inspector ' + x[0])];
   const colors = ['#f4f2fb', ...INSP.map(x => x[1])];
-  const npcCount = cfg.ctrl.slice(0, cfg.n + 1).filter(c => c === 'npc').length;
+  const npcCount = seats.filter(c => c === 'npc').length;
+  const choices = i => {
+    const list = ['host', 'npc', ...(Net.online ? ['open'] : []), ...Object.keys(Me.guests).map(id => 'p:' + id)];
+    if (!list.includes(cfg.ctrl[i])) list.push(cfg.ctrl[i]);
+    return list.map(c => `<option value="${esc(c)}" ${cfg.ctrl[i] === c ? 'selected' : ''}>${esc(c === 'host' ? 'You' : c === 'open' ? 'Open seat for a friend' : ctrlName(c) + (isFriend(c) && !online(c.slice(2)) ? ' (offline)' : ''))}</option>`).join('');
+  };
   const seatRow = (nm, i) => `<div class="seat"><span class="dot" style="background:${colors[i]}"></span><span>${esc(nm)}</span>${host
-    ? `<select data-seat="${i}" aria-label="${esc(nm)} played by">${['host', 'guest', 'npc'].map(c => `<option value="${c}" ${cfg.ctrl[i] === c ? 'selected' : ''} ${c === 'guest' && !Net.online ? 'disabled' : ''}>${CTRL[c]}</option>`).join('')}</select>`
-    : `<b>${cfg.ctrl[i] === 'guest' ? 'You' : cfg.ctrl[i] === 'host' ? 'Host' : 'Computer'}</b>`}</div>`;
+    ? `<select data-seat="${i}" aria-label="${esc(nm)} played by">${choices(i)}</select>`
+    : `<b>${esc(ctrlName(cfg.ctrl[i]))}</b>`}</div>`;
   return `${roleHTML(V, true)}<div class="card">${host ? `<h2>Your game</h2>
       ${Net.online ? `<p class="mute" style="margin:0">Game code</p><div class="code">${esc(Me.code)}</div>
-      <p class="mute">${friendOn ? '✅ Your friend has joined.' : 'Waiting for your friend. ' + esc(netLine())}</p>` : `<p class="mute">${esc(netLine())}</p>`}
-      <h3>Quick setups</h3><div class="presets">${PRESETS.map((p, i) => `<button class="btn" data-preset="${i}" ${!Net.online && p[2].slice(0, 3).includes('guest') ? 'disabled' : ''}><b>${p[0]}</b><br><span class="mute">${p[1]}</span></button>`).join('')}</div>
+      <p class="mute">${here.length ? '\u2705 Joined: ' + esc(andJoin(here.map(id => Me.guests[id].name))) + '. ' : 'No friends have joined yet. '}${esc(netLine())}</p>` : `<p class="mute">${esc(netLine())}</p>`}
+      <h3>Quick setups</h3><div class="presets">${PRESETS.map((p, i) => `<button class="btn" data-preset="${i}" ${!Net.online && (i === 1) ? 'disabled' : ''}><b>${p[0]}</b><br><span class="mute">${p[1]}</span></button>`).join('')}</div>
       <h3 style="margin-top:14px">Inspectors</h3>
       <div class="seg">${[3, 4, 5].map(n => `<button data-n="${n}" aria-pressed="${cfg.n === n}">${n}</button>`).join('')}</div>`
-    : `<h2>Joined game ${esc(Me.code)}</h2><p class="mute">The host is setting things up. Seats marked <b>You</b> are yours.</p>`}
+    : `<h2>Joined game ${esc(Me.code)}</h2><p class="mute">The host is setting things up. The piece marked <b>You</b> is yours.</p>`}
     <div style="margin-top:12px">${seatNames.map(seatRow).join('')}</div>
     <p class="mute">${npcCount} computer player${npcCount === 1 ? '' : 's'}.</p>
-    ${host ? `<div class="row"><button class="btn pri" data-a="start" ${needsFriend && !friendOn ? 'disabled' : ''}>Start the chase</button><button class="btn" data-a="home">Back</button></div>
-      ${needsFriend && !friendOn ? '<p class="mute">Start unlocks when your friend joins, or set their seats to Computer.</p>' : ''}` : `<button class="btn" data-a="home">Leave</button>`}
+    ${host ? `<div class="row"><button class="btn pri" data-a="start" ${openN ? 'disabled' : ''}>Start the chase</button><button class="btn" data-a="home">Back</button></div>
+      ${openN ? `<p class="mute">Waiting for ${openN} more friend${openN === 1 ? '' : 's'} to join. Each friend who joins takes the next open seat. Or switch open seats to Computer.</p>` : ''}` : `<button class="btn" data-a="home">Leave</button>`}
     </div>${rulesHTML(false)}`;
 }
 function gameHTML(V, opts) {
@@ -555,7 +599,7 @@ function gameHTML(V, opts) {
       ${canDbl ? `<label class="chk"><input type="checkbox" id="dbl" ${Me.dbl ? 'checked' : ''}> Play a Double move this turn (${s.tk.double} left)</label>` : ''}
       ${Me.pending ? '<p class="mute">Sending your move…</p>' : ''}</div>`;
   } else {
-    const who = s.ctrl === 'npc' ? 'The computer is moving ' + s.name : s.ctrl === Me.dev ? s.name : 'Waiting for ' + (Me.dev === 'host' ? 'your friend' : 'the host') + ' (' + s.name + ')';
+    const who = s.ctrl === 'npc' ? 'The computer is moving ' + s.name : s.ctrl === Me.dev ? s.name : 'Waiting for ' + ctrlName(s.ctrl) + ' (' + s.name + ')';
     act = `<div class="card"><h3>${esc(who)}…</h3><p class="mute" style="margin:0">${V.turn === 0 ? 'The Ghost is choosing a route in secret.' : 'Watch the board.'}</p></div>`;
   }
   const logCells = Array.from({ length: ROUNDS }, (_, i) => {
@@ -563,17 +607,16 @@ function gameHTML(V, opts) {
     return `<div class="slot ${rev ? 'rev' : ''} ${e ? 'used t-' + e.t : ''}" title="Round ${i + 1}${rev ? ', Ghost surfaces' : ''}"><span class="n">${i + 1}</span>${e ? (e.pos != null ? `<b>${e.pos + 1}</b>` : '') : rev ? '◉' : ''}</div>`;
   }).join('');
   const players = V.seats.map((p, i) => `<div class="p ${V.phase === 'play' && V.turn === i ? 'now' : ''}"><span class="dot" style="background:${esc(p.color)};margin-top:3px"></span><div>
-      <div class="who">${esc(p.name)} <span>· ${p.ctrl === Me.dev ? 'You' : p.ctrl === 'npc' ? 'Computer' : Me.dev === 'host' ? 'Friend' : 'Host'}${p.pos != null ? ' · at ' + (p.pos + 1) : ''}</span></div>
+      <div class="who">${esc(p.name)} <span>· ${esc(ctrlName(p.ctrl))}${p.pos != null ? ' · at ' + (p.pos + 1) : ''}</span></div>
       <div class="tks">${Object.entries(p.tk).map(([k, n]) => `<span class="tk t-${k}">${TNAME[k]} ${n}</span>`).join('')}</div></div></div>`).join('');
-  const friendOn = Date.now() - Me.friendSeen < 10000;
-  const hasGuest = V.seats.some(x => x.ctrl === 'guest');
+  const away = [...new Set(V.seats.filter(x => isFriend(x.ctrl) && !online(x.ctrl.slice(2))).map(x => x.ctrl))];
   return `${roleHTML(V, false)}${act}
     <div class="card"><h3>The Ghost's travel log</h3><div class="log">${logCells}</div>
     <p class="mute" style="margin:6px 0 0">Ringed rounds are sightings.${mine(V, 0) || V.phase === 'over' ? ' Numbers show the Ghost’s real stations.' : ''}</p>
     ${V.phase === 'play' && !mine(V, 0) ? `<label class="chk"><input type="checkbox" id="showPoss" ${Me.showPoss ? 'checked' : ''}> Show where the Ghost could be (${V.poss.length} stations)</label>` : ''}</div>
     <div class="card"><h3>Players</h3><div class="plist">${players}</div></div>
     <div class="card"><h3>Dispatch</h3><ol class="feed">${V.feed.map(f => `<li>${esc(f)}</li>`).join('')}</ol></div>
-    ${host ? `<div class="card"><div class="row">${hasGuest ? `<span class="mute" style="flex:1">${friendOn ? 'Friend connected' : 'Friend seems offline'}</span>${friendOn ? '' : '<button class="btn" data-a="takeover">Computer plays their pieces</button>'}` : ''}
+    ${host ? `<div class="card"><div class="row">${away.length && V.phase === 'play' ? `<span class="mute" style="flex:1">${esc(andJoin(away.map(ctrlName)))} seem${away.length === 1 ? 's' : ''} offline.</span><button class="btn" data-a="takeover">Computer takes over for them</button>` : ''}
       <button class="btn" data-a="lobby">End and change players</button></div>${Net.online ? `<p class="mute" style="margin:8px 0 0">Game code ${esc(Me.code)}</p>` : ''}</div>` : `<div class="card"><button class="btn" data-a="home">Leave game</button></div>`}
     ${rulesHTML(false)}`;
 }
@@ -581,10 +624,19 @@ function gameHTML(V, opts) {
 // ---------- host logic ----------
 function broadcast() {
   if (Me.dev !== 'host' || !Net.online || !Me.code) return;
-  let data = G ? viewFor(G, 'guest') : { phase: 'lobby', cfg: lobby, gid: 'lobby', v: 0 };
-  if (data.phase === 'lobby') data = { phase: 'lobby', cfg: lobby, gid: 'lobby', v: 0 };
-  while (JSON.stringify(data).length > 3800 && data.feed && data.feed.length > 1) data.feed.pop();
-  Net.send('state', data);
+  const names = {}; for (const [id, g] of Object.entries(Me.guests)) names[id] = g.name;
+  if (!G) return Net.send('state', { phase: 'lobby', cfg: lobby, gid: 'lobby', v: 0, names });
+  const pack = V => { V.names = names; while (JSON.stringify(V).length > 3800 && V.feed.length > 1) V.feed.pop(); return V; };
+  const gc = G.seats[0].ctrl, ghostId = isFriend(gc) ? gc.slice(2) : null;
+  const hidden = pack(viewFor(G, '-'));
+  // only the friend playing the Ghost is sent its real position
+  if (Net.kind === 'p2p') {
+    const secret = ghostId ? { ...pack(viewFor(G, gc)), to: ghostId } : null;
+    for (const c of Net.conns) if (c.open) try { c.send({ topic: 'state', data: secret && c.gid === ghostId ? secret : hidden }); } catch (e) {}
+    return;
+  }
+  Net.send('state', hidden);
+  if (ghostId) Net.send('state', { ...pack(viewFor(G, gc)), to: ghostId });
 }
 function changed() { Me.sel = null; Me.dbl = false; Me.pending = null; broadcast(); render(); scheduleNPC(); }
 function scheduleNPC() {
@@ -605,7 +657,8 @@ const newCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ2
 async function startHosting() {
   Me.dev = 'host'; Me.screen = 'lobby'; G = null;
   Me.code = newCode();
-  if (!Net.online) lobby.ctrl = lobby.ctrl.map(c => c === 'guest' ? 'npc' : c);
+  Me.guests = {}; Names = {};
+  if (!Net.online) lobby.ctrl = lobby.ctrl.map(c => c === 'open' || isFriend(c) ? 'npc' : c);
   render();
   if (Net.online) {
     let ok = false;
@@ -613,14 +666,27 @@ async function startHosting() {
       try { await Net.join(Me.code); ok = true; }
       catch (e) { if (Net.kind === 'p2p' && e && e.type === 'unavailable-id') { Me.code = newCode(); render(); } else break; }
     }
-    if (!ok) { Net.kind = 'none'; setNet(); lobby.ctrl = lobby.ctrl.map(c => c === 'guest' ? 'npc' : c); }
+    if (!ok) { Net.kind = 'none'; setNet(); lobby.ctrl = lobby.ctrl.map(c => c === 'open' || isFriend(c) ? 'npc' : c); }
     broadcast(); render();
   }
 }
-Net.on('hello', () => { if (Me.dev !== 'host') return; const was = Date.now() - Me.friendSeen < 10000; Me.friendSeen = Date.now(); broadcast(); if (!was) { friendWas = true; render(); } });
+Net.on('hello', (d, conn) => {
+  if (Me.dev !== 'host' || !d || typeof d.id !== 'string' || !ID_RE.test(d.id)) return;
+  if (conn) conn.gid = d.id;
+  const name = String(d.name || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 16) || 'Friend';
+  let fresh = !online(d.id) || Me.guests[d.id].name !== name;
+  Me.guests[d.id] = { name, seen: Date.now() }; Names[d.id] = name;
+  // a newcomer takes the next open seat in the lobby
+  const key = 'p:' + d.id;
+  if (!G && !lobby.ctrl.slice(0, lobby.n + 1).includes(key)) {
+    const i = lobby.ctrl.findIndex((c, j) => j <= lobby.n && c === 'open');
+    if (i >= 0) { lobby.ctrl[i] = key; fresh = true; }
+  }
+  broadcast(); if (fresh) render();
+});
 Net.on('act', d => {
-  if (Me.dev !== 'host' || !G || G.phase !== 'play' || !d || d.v !== G.v || G.seats[G.turn].ctrl !== 'guest') return;
-  Me.friendSeen = Date.now();
+  if (Me.dev !== 'host' || !G || G.phase !== 'play' || !d || d.v !== G.v || G.seats[G.turn].ctrl !== 'p:' + d.id) return;
+  if (Me.guests[d.id]) Me.guests[d.id].seen = Date.now();
   hostAct({ to: Number(d.to), tk: String(d.tk), dbl: !!d.dbl });
 });
 
@@ -629,20 +695,25 @@ async function joinGame(code) {
   code = (code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
   const msg = $('joinmsg');
   if (code.length !== 4) { if (msg) msg.textContent = 'Codes are four letters or digits.'; return; }
+  const nm = (($('namein') && $('namein').value) || Me.name || '').trim().slice(0, 16);
+  if (!nm) { if (msg) msg.textContent = 'Type your name first, so the host knows who you are.'; $('namein') && $('namein').focus(); return; }
+  Me.name = nm; store('ghName', nm);
   if (msg) msg.textContent = 'Connecting…';
-  Me.dev = 'guest'; Me.code = code; G = null;
+  Me.dev = 'p:' + myId; Me.code = code; G = null;
   try { await Net.join(code); } catch (e) { if ($('joinmsg')) $('joinmsg').textContent = (e && /code/.test(e.message) ? e.message + ' Check it with the host.' : 'Could not connect. Try again in a moment.'); Net.leave(); Me.dev = null; return; }
-  Net.send('hello', {});
+  Net.send('hello', { id: myId, name: Me.name });
   if (msg) msg.textContent = 'Connected. Waiting for the host…';
-  setTimeout(() => { if (Me.dev === 'guest' && !G && $('joinmsg')) $('joinmsg').textContent = 'No host answered yet. Check the code, and keep the host’s page open.'; }, 6000);
+  setTimeout(() => { if (Me.dev && Me.dev !== 'host' && !G && $('joinmsg')) $('joinmsg').textContent = 'No host answered yet. Check the code, and keep the host’s page open.'; }, 6000);
 }
 function clean(d) {
   const num = x => (x != null && Number.isFinite(+x) ? Math.trunc(+x) : null);
   const node = x => { const n = num(x); return n != null && n >= 0 && n < N ? n : null; };
   const KEYS = ['cab', 'tram', 'metro', 'shadow', 'double'];
-  const ctrl = x => ['host', 'guest', 'npc'].includes(x) ? x : 'npc';
+  const ctrl = x => ['host', 'npc', 'open'].includes(x) || (typeof x === 'string' && /^p:[a-z0-9]{3,16}$/.test(x)) ? x : 'npc';
   const txt = x => String(x ?? '').slice(0, 200);
-  if (d.phase === 'lobby') { const n = [3, 4, 5].includes(+(d.cfg && d.cfg.n)) ? +d.cfg.n : 4; return { phase: 'lobby', gid: 'lobby', v: 0, cfg: { n, ctrl: Array.from({ length: 6 }, (_, i) => ctrl(d.cfg && d.cfg.ctrl && d.cfg.ctrl[i])) } }; }
+  const names = {};
+  if (d.names && typeof d.names === 'object') for (const [k, v] of Object.entries(d.names).slice(0, 12)) if (ID_RE.test(k)) names[k] = String(v ?? '').slice(0, 16);
+  if (d.phase === 'lobby') { const n = [3, 4, 5].includes(+(d.cfg && d.cfg.n)) ? +d.cfg.n : 4; return { phase: 'lobby', gid: 'lobby', v: 0, cfg: { n, ctrl: Array.from({ length: 6 }, (_, i) => ctrl(d.cfg && d.cfg.ctrl && d.cfg.ctrl[i])) }, names }; }
   if (!['play', 'over'].includes(d.phase) || !Array.isArray(d.seats) || d.seats.length < 4) return null;
   const seats = d.seats.slice(0, 6).map((s, i) => ({ role: i ? 'insp' : 'ghost', name: i ? 'Inspector ' + INSP[i - 1][0] : 'The Ghost', color: i ? INSP[i - 1][1] : '#f4f2fb', ctrl: ctrl(s && s.ctrl), pos: node(s && s.pos),
     tk: Object.fromEntries(KEYS.filter(k => s && s.tk && k in s.tk).map(k => [k, Math.max(0, num(s.tk[k]) || 0)])) }));
@@ -651,12 +722,15 @@ function clean(d) {
     log: (Array.isArray(d.log) ? d.log.slice(0, ROUNDS) : []).map(e => ({ t: KEYS.includes(e && e.t) ? e.t : 'cab', rev: !!(e && e.rev), pos: node(e && e.pos) })),
     seen: d.seen && node(d.seen.pos) != null ? { pos: node(d.seen.pos), round: num(d.seen.round) || 0 } : null,
     poss: (Array.isArray(d.poss) ? d.poss : []).map(node).filter(x => x != null),
-    winner: d.winner === 'insp' ? 'insp' : d.winner === 'ghost' ? 'ghost' : null, why: txt(d.why), feed: (Array.isArray(d.feed) ? d.feed.slice(0, 6) : []).map(txt) };
+    winner: d.winner === 'insp' ? 'insp' : d.winner === 'ghost' ? 'ghost' : null, why: txt(d.why), feed: (Array.isArray(d.feed) ? d.feed.slice(0, 6) : []).map(txt), names };
 }
 let lastState = '';
 Net.on('state', raw => {
-  if (Me.dev !== 'guest' || !raw || typeof raw !== 'object') return;
+  if (!Me.dev || Me.dev === 'host' || !raw || typeof raw !== 'object') return;
+  if (raw.to && raw.to !== myId) return;              // the Ghost's private copy, meant for someone else
   const d = clean(raw); if (!d) return;
+  if (!raw.to && d.phase === 'play' && d.seats[0].ctrl === Me.dev) return;   // the Ghost player waits for its private copy
+  Names = d.names;
   if (G && d.gid === G.gid && d.v < G.v) return;
   const js = JSON.stringify(d), fresh = js !== lastState; lastState = js;
   if (G && d.gid === G.gid && d.v !== G.v) { Me.sel = null; Me.dbl = false; Me.pending = null; }
@@ -666,17 +740,17 @@ Net.on('state', raw => {
   if (fresh) render();
 });
 function guestAct(a) {
-  Me.pending = { ...a, v: G.v };
+  Me.pending = { ...a, v: G.v, id: myId };
   Net.send('act', Me.pending); render();
 }
 
 // ---------- shared timers ----------
 setInterval(() => {
   if (Me.dev === 'host') broadcast();
-  if (Me.dev === 'guest') { Net.send('hello', {}); if (Me.pending && G && Me.pending.v === G.v) Net.send('act', Me.pending); }
+  if (Me.dev && Me.dev !== 'host') { Net.send('hello', { id: myId, name: Me.name }); if (Me.pending && G && Me.pending.v === G.v) Net.send('act', Me.pending); }
 }, 2500);
-let friendWas = false;
-setInterval(() => { const on = Date.now() - Me.friendSeen < 10000; if (Me.dev === 'host' && on !== friendWas) { friendWas = on; render(); } }, 2000);
+let hereWas = '';
+setInterval(() => { if (Me.dev !== 'host') return; const h = Object.keys(Me.guests).filter(online).join(); if (h !== hereWas) { hereWas = h; render(); } }, 2000);
 
 // ---------- input ----------
 function doMove(tk) {
@@ -697,11 +771,11 @@ $('panel').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const a = b.dataset.a;
   if (b.dataset.tk) return doMove(b.dataset.tk);
-  if (b.dataset.preset != null) { lobby.ctrl = PRESETS[b.dataset.preset][2].slice(); broadcast(); return render(); }
+  if (b.dataset.preset != null) { applyPreset(Number(b.dataset.preset)); broadcast(); return render(); }
   if (b.dataset.n) { lobby.n = Number(b.dataset.n); broadcast(); return render(); }
   if (a === 'host') return startHosting();
   if (a === 'join') return joinGame($('codein').value);
-  if (a === 'home') { Net.leave(); Me.dev = null; G = null; lastState = ''; Me.screen = 'home'; clearTimeout(npcTimer); return render(); }
+  if (a === 'home') { Net.leave(); Me.dev = null; G = null; lastState = ''; Names = {}; Me.screen = 'home'; clearTimeout(npcTimer); return render(); }
   if (a === 'start' || a === 'again') {
     const cfg = { n: lobby.n, ctrl: lobby.ctrl.slice(0, lobby.n + 1) };
     if (a === 'again' && G) cfg.ctrl = G.cfg.ctrl, cfg.n = G.cfg.n;
@@ -709,15 +783,20 @@ $('panel').addEventListener('click', e => {
   }
   if (a === 'lobby') { if (G) lobby = { n: G.cfg.n, ctrl: [...G.cfg.ctrl, 'npc', 'npc', 'npc', 'npc', 'npc'].slice(0, 6) }; G = null; Me.screen = 'lobby'; clearTimeout(npcTimer); broadcast(); return render(); }
   if (a === 'peek') { Me.peek = true; return render(); }
-  if (a === 'takeover') { G.seats.forEach(s => { if (s.ctrl === 'guest') s.ctrl = 'npc'; }); G.cfg.ctrl = G.seats.map(s => s.ctrl); G.v++; return changed(); }
+  if (a === 'takeover') { G.seats.forEach(s => { if (isFriend(s.ctrl) && !online(s.ctrl.slice(2))) s.ctrl = 'npc'; }); G.cfg.ctrl = G.seats.map(s => s.ctrl); G.v++; return changed(); }
 });
 $('panel').addEventListener('change', e => {
   const t = e.target;
-  if (t.dataset.seat) { lobby.ctrl[Number(t.dataset.seat)] = t.value; broadcast(); return render(); }
+  if (t.dataset.seat) {
+    const i = Number(t.dataset.seat), v = t.value;
+    // a friend can hold only one piece: moving them frees their old seat
+    if (isFriend(v)) lobby.ctrl = lobby.ctrl.map((c, j) => j !== i && c === v ? 'open' : c);
+    lobby.ctrl[i] = v; broadcast(); return render();
+  }
   if (t.id === 'dbl') { Me.dbl = t.checked; return; }
   if (t.id === 'showPoss') { Me.showPoss = t.checked; return render(); }
 });
-$('panel').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'codein') joinGame(e.target.value); });
+$('panel').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target.id === 'codein' || e.target.id === 'namein')) joinGame($('codein').value); });
 
 // ---------- zoom ----------
 function setZoom(z) { Me.zoom = Math.max(1, Math.min(3, z)); svg.style.width = Me.zoom * 100 + '%'; }
