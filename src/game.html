@@ -124,7 +124,7 @@ const MAP = __MAP__;
 
 // ===================== ENGINE START (pure game logic, no DOM) =====================
 const N = MAP.nodes.length;
-const REVEAL = [3, 8, 13, 18, 24], ROUNDS = 24;
+const REVEAL = [3, 8, 11, 13, 18, 24], ROUNDS = 24;
 const TNAME = { cab: 'Cab', tram: 'Tram', metro: 'Metro', boat: 'Boat', shadow: 'Shadow', double: 'Double' };
 const NEED = t => t === 'ferry' ? 'boat' : t;   // ticket that rides a link of this kind
 const INSP = [['Blue', '#2f6fdf'], ['Orange', '#e07b00'], ['Purple', '#8b4fd0'], ['Teal', '#0e9aa7'], ['Rose', '#c2185b']];
@@ -536,7 +536,7 @@ function homeHTML() {
 function rulesHTML(open) {
   return `<details class="card" ${open ? 'open' : ''}><summary>How to play</summary><ul>
     <li>The <b>Ghost</b> moves in secret. Each round it hands in a ticket (Cab, Tram, Metro, Boat or Shadow), and the inspectors see only the ticket type.</li>
-    <li>On rounds <b>3, 8, 13, 18 and 24</b> the Ghost must surface and its station is shown.</li>
+    <li>On rounds <b>3, 8, 11, 13, 18 and 24</b> the Ghost must surface and its station is shown.</li>
     <li><b>Inspectors</b> move after the Ghost. Each ticket rides one link of its colour. Two inspectors can't share a station.</li>
     <li>Only the <b>Ghost</b> can take the <b>Ferry</b>. It runs between five piers (the stations with a dashed blue ring) and covers long distances along and across the river. One hop costs a <b>Boat</b> ticket.</li>
     <li>A <b>Shadow</b> ticket rides any link, the ferry included, and hides which kind it was. A <b>Double</b> move lets the Ghost go twice in one turn.</li>
