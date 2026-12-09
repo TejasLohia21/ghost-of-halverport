@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ghost of Halverport</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=Big+Shoulders+Display:wght@700;900&display=swap">
+<style>
+/* VOICE: a night chase through a harbour city, tense but playful, like a well-made board game box.
+   IDEA: a transit map pinned to the inspectors' desk, with the Ghost's travel log beside it.
+   PICTURE: the city board itself: river, cab streets, tram and metro lines, pins for every player.
+   COLOUR and TYPE: harbour teal band, map paper, water blue; cab amber, tram green, metro red; magenta for "you can go here". Big Shoulders Display + Archivo.
+   LAYOUT: board left, case file right; below 900px the board stacks above the case file. */
+:root{color-scheme:light dark;
+--bg:light-dark(#e7ebe4,#111a19);--ink:light-dark(#18211f,#e8eeea);--mute:light-dark(#56635f,#9aa9a4);
+--card:light-dark(#fbfaf5,#1a2726);--line:light-dark(#d3d8cf,#2d3d3b);--band:#0f3d3e;
+--land:light-dark(#f3f0e6,#1d2c2a);--water:light-dark(#9fcbe0,#1d4b5e);--street:light-dark(#e2dccb,#2a3b38);
+--cab:#d9a21b;--tram:#2e9d5b;--metro:#cc3b30;--shadow:light-dark(#2b2b33,#0b0b0f);--ferry:light-dark(#2c5d86,#8cc0e8);
+--acc:#d6336c;--accInk:#fff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Big Shoulders Display",Archivo,sans-serif;line-height:1.05;margin:0;text-wrap:balance}
+button,input,select{font:inherit;color:inherit}
+.top{background:var(--band);color:#eef5f2;padding:14px max(3vw,14px);display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-content:space-between}
+.top h1{font-size:clamp(30px,4vw,44px);font-weight:900;letter-spacing:.01em}
+.top p{margin:0;color:#b8d2cc;font-size:14px}
+.pill{font-size:13px;padding:5px 11px;border-radius:99px;background:#ffffff1f;white-space:nowrap}
+.pill.on{background:#2e9d5b}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;padding:16px max(2vw,10px);max-width:1500px;margin:0 auto}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}}
+.bar{display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap}
+.status{flex:1;font-weight:800;font-size:17px}
+.status small{display:block;font-weight:400;color:var(--mute);font-size:14px}
+.zoom button{width:44px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:800;font-size:20px;cursor:pointer}
+.boardwrap{overflow:auto;border-radius:14px;background:var(--water);box-shadow:0 1px 0 var(--line),0 12px 30px #0000001f;max-height:calc(100vh - 150px);-webkit-overflow-scrolling:touch}
+#board{display:block;width:100%;height:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute);margin-top:8px}
+.legend i{display:inline-block;width:22px;height:5px;border-radius:3px;vertical-align:middle;margin-right:6px}
+.panel{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.card h2{font-size:26px;margin-bottom:8px}.card h3{font-size:20px;margin-bottom:6px}
+.btn{min-height:44px;padding:9px 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600}
+.btn.pri{background:var(--acc);color:var(--accInk);border-color:transparent}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:focus-visible,select:focus-visible,input:focus-visible,.zoom button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.mute{color:var(--mute);font-size:14px}
+.code{font-family:"Big Shoulders Display",sans-serif;font-size:52px;font-weight:900;letter-spacing:.12em;line-height:1}
+input.codein{width:8.5em;min-height:44px;font-size:22px;letter-spacing:.2em;text-transform:uppercase;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+.seat{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.seat select{min-height:40px;font-size:16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:4px 6px}
+.dot{width:18px;height:18px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #0004}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{min-width:44px;min-height:40px;border:0;background:var(--card);cursor:pointer;font-weight:700}
+.seg button[aria-pressed=true]{background:var(--band);color:#fff}
+.presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.presets .btn{font-size:14px;text-align:left;line-height:1.25}
+.log{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+.slot{aspect-ratio:1;border-radius:7px;border:1px dashed var(--line);display:grid;place-items:center;font-size:12px;position:relative;color:var(--mute);line-height:1.1;text-align:center}
+.slot.rev{border:2px solid var(--ink)}
+.slot.used{border-style:solid;color:#fff;font-weight:800}
+.slot b{font-size:13px}
+.slot .n{position:absolute;top:1px;left:3px;font-size:9px;opacity:.8}
+.t-cab{background:var(--cab)}.t-tram{background:var(--tram)}.t-metro{background:var(--metro)}.t-shadow{background:var(--shadow)}
+.plist{display:flex;flex-direction:column}
+.p{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;padding:7px 6px;border-radius:9px;align-items:start}
+.p.now{background:color-mix(in srgb,var(--acc) 13%,transparent)}
+.p .who{font-weight:700}.p .who span{font-weight:400;color:var(--mute);font-size:14px}
+.tks{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+.tk{font-size:12px;padding:1px 7px;border-radius:99px;color:#fff;white-space:nowrap}
+.tk.t-double{background:var(--acc)}
+.choose{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.choose .btn{color:#fff;border:0;min-width:96px}
+.feed{margin:0;padding-left:18px;font-size:14px;color:var(--mute)}
+.feed li:first-child{color:var(--ink)}
+.banner{border-radius:14px;padding:16px;color:#fff;background:var(--band)}
+.banner.ghost{background:#4b3a78}
+.banner h2{font-size:32px}
+.curtain{background:var(--shadow);color:#fff;border-radius:12px;padding:14px}
+label.chk{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}
+label.chk input{width:20px;height:20px;accent-color:var(--acc)}
+details summary{cursor:pointer;font-weight:700;min-height:32px}
+details ul{padding-left:18px;margin:6px 0;font-size:14px}
+/* board */
+.st circle.b{fill:var(--card);stroke-width:3}
+.st text{font:700 11px Archivo,sans-serif;fill:var(--ink);text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.tg{fill:color-mix(in srgb,var(--acc) 22%,transparent);stroke:var(--acc);stroke-width:3.5;cursor:pointer;animation:pulse 1.1s ease-in-out infinite alternate}
+.tg.sel{fill:var(--acc);fill-opacity:.45;stroke-width:5}
+@keyframes pulse{from{stroke-opacity:1}to{stroke-opacity:.35}}
+.poss{fill:#8a52d6;fill-opacity:.2;stroke:#8a52d6;stroke-opacity:.55;stroke-dasharray:3 3}
+.pin{transition:transform .5s cubic-bezier(.3,.7,.2,1);pointer-events:none}
+.pin text{font:800 12px Archivo,sans-serif;text-anchor:middle;dominant-baseline:central}
+.dist{font:900 44px "Big Shoulders Display",sans-serif;fill:var(--ink);opacity:.09;text-anchor:middle;letter-spacing:.08em}
+@media(prefers-reduced-motion:reduce){.pin{transition:none}.tg{animation:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div><h1>Ghost of Halverport</h1><p>A hidden-movement chase: one Ghost, a squad of inspectors, 24 rounds of fog.</p></div>
+  <span class="pill" id="net">Checking online play…</span>
+</header>
+<main class="wrap">
+  <section>
+    <div class="bar">
+      <div class="status" id="status">Halverport after dark<small>Host a game or join your friend's to begin.</small></div>
+      <div class="zoom row"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></div>
+    </div>
+    <div class="boardwrap" id="bw"><svg id="board" viewBox="0 0 1000 700" role="img" aria-label="City map of Halverport"></svg></div>
+    <div class="legend"><span><i style="background:var(--cab)"></i>Cab street</span><span><i style="background:var(--tram)"></i>Tram line</span><span><i style="background:var(--metro)"></i>Metro</span><span><i style="background:var(--ferry)"></i>Ferry (Shadow ticket only)</span><span><i style="background:#8a52d6;opacity:.5"></i>Where the Ghost could be</span></div>
+  </section>
+  <aside class="panel" id="panel"></aside>
+</main>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+{
+const MAP = __MAP__;
+
+// ===================== ENGINE START (pure game logic, no DOM) =====================
+const N = MAP.nodes.length;
+const REVEAL = [3, 8, 13, 18, 24], ROUNDS = 24;
+const TNAME = { cab: 'Cab', tram: 'Tram', metro: 'Metro', shadow: 'Shadow', double: 'Double' };
+const INSP = [['Blue', '#2f6fdf'], ['Orange', '#e07b00'], ['Purple', '#8b4fd0'], ['Teal', '#0e9aa7'], ['Rose', '#c2185b']];
+const adj = Array.from({ length: N }, () => []);
+for (const t of ['cab', 'tram', 'metro', 'ferry']) for (const [a, b] of MAP[t]) { adj[a].push({ to: b, t }); adj[b].push({ to: a, t }); }
+// inspector-reach distances (no ferry)
+const DI = new Uint8Array(N * N).fill(99);
+for (let s = 0; s < N; s++) {
+  DI[s * N + s] = 0; const q = [s];
+  for (let h = 0; h < q.length; h++) { const c = q[h]; for (const e of adj[c]) if (e.t !== 'ferry' && DI[s * N + e.to] === 99) { DI[s * N + e.to] = DI[s * N + c] + 1; q.push(e.to); } }
+}
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+function legalFrom(pos, tk, role, occ) {
+  const out = [], seen = new Set();
+  const add = (to, t) => { const k = to + t; if (!seen.has(k)) { seen.add(k); out.push({ to, tk: t }); } };
+  for (const e of adj[pos]) {
+    if (occ.has(e.to)) continue;
+    if (e.t !== 'ferry' && tk[e.t] > 0) add(e.to, e.t);
+    if (role === 'ghost' && tk.shadow > 0) add(e.to, 'shadow');
+  }
+  return out;
+}
+const occOf = G => new Set(G.seats.slice(1).map(s => s.pos));
+const legal = (G, si) => { const s = G.seats[si]; return legalFrom(s.pos, s.tk, s.role, occOf(G)); };
+function spread(P, tk, occ) {
+  const S = new Set();
+  for (const p of P) for (const e of adj[p]) if ((tk === 'shadow' || e.t === tk) && !occ.has(e.to)) S.add(e.to);
+  return [...S];
+}
+function newGame(cfg) {
+  const st = shuffle([...MAP.starts]);
+  const seats = [{ role: 'ghost', name: 'The Ghost', color: '#f4f2fb', ctrl: cfg.ctrl[0], pos: st[0], tk: { cab: 4, tram: 3, metro: 3, shadow: cfg.n, double: 2 } }];
+  for (let i = 0; i < cfg.n; i++) seats.push({ role: 'insp', name: 'Inspector ' + INSP[i][0], color: INSP[i][1], ctrl: cfg.ctrl[i + 1], pos: st[i + 1], tk: { cab: 13, tram: 8, metro: 4 } });
+  const occ = new Set(seats.slice(1).map(s => s.pos));
+  return { gid: Math.random().toString(36).slice(2, 8), v: 1, phase: 'play', cfg, seats, turn: 0, log: [], dblLeft: 0, seen: null,
+    poss: MAP.starts.filter(p => !occ.has(p)), winner: null, why: '', feed: ['The Ghost slips into the fog. Inspectors, the hunt begins.'] };
+}
+function say(G, m) { G.feed.unshift(m); G.feed.length = Math.min(G.feed.length, 6); }
+function end(G, w, why) { G.phase = 'over'; G.winner = w; G.why = why; say(G, why); }
+function nextTurn(G) {
+  let t = G.turn;
+  if (t === 0 && G.seats.slice(1).every((_, i) => !legal(G, i + 1).length)) return end(G, 'ghost', 'Every inspector is boxed in or out of tickets. The Ghost escapes.');
+  for (;;) {
+    t++;
+    if (t >= G.seats.length) {
+      if (G.log.length >= ROUNDS) return end(G, 'ghost', 'The Ghost stayed hidden for all 24 rounds and escaped.');
+      G.turn = 0;
+      if (!legal(G, 0).length) return end(G, 'insp', 'The Ghost is cornered with nowhere left to run.');
+      return;
+    }
+    if (legal(G, t).length) { G.turn = t; return; }
+    say(G, G.seats[t].name + ' cannot move and waits.');
+  }
+}
+// act: {to, tk, dbl}
+function apply(G, act) {
+  if (G.phase !== 'play') return false;
+  const si = G.turn, s = G.seats[si];
+  if (!legal(G, si).some(m => m.to === act.to && m.tk === act.tk)) return false;
+  if (s.role === 'ghost') {
+    if (act.dbl && !G.dblLeft) {
+      if (s.tk.double < 1 || G.log.length > ROUNDS - 2) return false;
+      s.tk.double--; G.dblLeft = 2; say(G, 'The Ghost plays a Double move!');
+    }
+    s.tk[act.tk]--; s.pos = act.to;
+    const round = G.log.length + 1, rev = REVEAL.includes(round);
+    G.log.push({ t: act.tk, pos: act.to, rev });
+    const occ = occOf(G);
+    if (rev) { G.poss = [act.to]; G.seen = { pos: act.to, round }; say(G, `Round ${round}: the Ghost is spotted at station ${act.to + 1}!`); }
+    else { G.poss = spread(G.poss, act.tk, occ); say(G, `Round ${round}: the Ghost travels by ${TNAME[act.tk]}.`); }
+    if (G.dblLeft) {
+      G.dblLeft--;
+      if (G.dblLeft === 1) { if (G.log.length < ROUNDS && legal(G, 0).length) { G.v++; return true; } G.dblLeft = 0; }
+    }
+  } else {
+    s.tk[act.tk]--; G.seats[0].tk[act.tk]++; s.pos = act.to;
+    G.poss = G.poss.filter(p => p !== act.to);
+    say(G, `${s.name} takes the ${TNAME[act.tk]} to ${act.to + 1}.`);
+    if (act.to === G.seats[0].pos) { end(G, 'insp', `${s.name} catches the Ghost at station ${act.to + 1}!`); G.v++; return true; }
+  }
+  nextTurn(G); G.v++;
+  return true;
+}
+function hideGhost(V) {
+  V.seats[0].pos = null;
+  V.log = V.log.map(e => ({ t: e.t, rev: e.rev, pos: e.rev ? e.pos : null }));
+  return V;
+}
+function viewFor(G, dev) {
+  const V = JSON.parse(JSON.stringify(G));
+  return (G.phase === 'over' || G.seats[0].ctrl === dev) ? V : hideGhost(V);
+}
+// ---- computer players ----
+function ghostAI(G) {
+  const s = G.seats[0], insp = G.seats.slice(1).map(x => x.pos), occ = occOf(G);
+  const near = x => { let d = 99; for (const p of insp) d = Math.min(d, DI[p * N + x]); return d; };
+  const safeExits = x => adj[x].filter(e => !occ.has(e.to) && near(e.to) >= 2).length;
+  const score = (x, tks, possN, round) => {
+    const d = near(x);
+    let sc = 12 * Math.min(d, 3) + 1.5 * Math.min(d, 6) + 1.3 * Math.min(safeExits(x), 4) + Math.random() * 1.4;
+    if (!REVEAL.includes(round)) sc += 1.6 * Math.log2(1 + possN);
+    tks.forEach((t, i) => { if (t === 'shadow') sc -= REVEAL.includes(G.log.length + 1 + i) ? 8 : 2.6; });
+    return sc;
+  };
+  const r1 = G.log.length + 1;
+  let best = null;
+  for (const m of legal(G, 0)) {
+    const P = REVEAL.includes(r1) ? [m.to] : spread(G.poss, m.tk, occ);
+    const sc = score(m.to, [m.tk], P.length, r1);
+    if (!best || sc > best.sc) best = { sc, act: { to: m.to, tk: m.tk } };
+  }
+  if (best && !G.dblLeft && s.tk.double > 0 && G.log.length <= ROUNDS - 2 && near(best.act.to) <= 1) {
+    let bd = null;
+    for (const m1 of legal(G, 0)) {
+      const tk = { ...s.tk, [m1.tk]: s.tk[m1.tk] - 1 };
+      const P1 = REVEAL.includes(r1) ? [m1.to] : spread(G.poss, m1.tk, occ);
+      for (const m2 of legalFrom(m1.to, tk, 'ghost', occ)) {
+        const P2 = REVEAL.includes(r1 + 1) ? [m2.to] : spread(P1, m2.tk, occ);
+        const sc = score(m2.to, [m1.tk, m2.tk], P2.length, r1 + 1) - 4;
+        if (!bd || sc > bd.sc) bd = { sc, act: { to: m1.to, tk: m1.tk, dbl: true } };
+      }
+    }
+    if (bd && bd.sc > best.sc + 3) best = bd;
+  }
+  return best && best.act;
+}
+function inspAI(G, si) {
+  const s = G.seats[si];
+  const others = G.seats.slice(1).filter((_, i) => i + 1 !== si).map(x => x.pos);
+  const P0 = G.poss.length ? G.poss : [...Array(N).keys()];
+  // aim where the Ghost could be after its next move, weighted toward where it is now
+  const P = P0.length > 40 ? P0 : [...new Set([...P0, ...spread(P0, 'shadow', new Set())])];
+  let best = null;
+  for (const m of legal(G, si)) {
+    let sum = 0, nearest = 99;
+    for (const p of P) { let d = DI[m.to * N + p]; nearest = Math.min(nearest, d); for (const o of others) d = Math.min(d, DI[o * N + p]); sum += d; }
+    let sc = -sum / P.length - 0.6 * nearest + Math.random() * 0.08;
+    if (P.includes(m.to)) sc += 3 / P.length;
+    if (m.tk === 'metro') sc -= 0.35;
+    if (s.tk[m.tk] <= 2) sc -= 0.4;
+    if (!best || sc > best.sc) best = { sc, act: { to: m.to, tk: m.tk } };
+  }
+  return best && best.act;
+}
+const ENGINE = { MAP, N, REVEAL, ROUNDS, adj, DI, legal, legalFrom, newGame, apply, viewFor, ghostAI, inspAI };
+// ===================== ENGINE END =====================
+
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const CTRL = { host: 'You', guest: 'Friend', npc: 'Computer' };
+
+// ---------- app state ----------
+const Me = { dev: null, screen: 'home', code: '', sel: null, dbl: false, peek: false, pending: null, zoom: 1, showPoss: false, friendSeen: 0, lastTurnKey: '' };
+let G = null;               // host: full state. guest: view received from host
+let lobby = { n: 4, ctrl: ['host', 'guest', 'npc', 'npc', 'npc', 'npc'] };
+let npcTimer = 0;
+
+// ---------- network: Claude room, local server, or none ----------
+const Net = {
+  kind: 'none', room: null, r: null, es: null, id: Math.random().toString(36).slice(2), h: {},
+  on(t, f) { this.h[t] = f; },
+  async init() {
+    if (window.claude && typeof window.claude.use === 'function') {
+      try { const room = await window.claude.use('room'); if (room) { this.kind = 'room'; this.room = room; return; } } catch (e) {}
+    }
+    if (location.protocol.startsWith('http')) {
+      try { const r = await fetch('ping', { cache: 'no-store' }); if (r.ok && (await r.text()).trim() === 'ghostcity') { this.kind = 'lan'; return; } } catch (e) {}
+    }
+    if (typeof window.Peer === 'function') this.kind = 'p2p';
+  },
+  // ---- direct browser-to-browser link (PeerJS): the host's page is the hub ----
+  conns: [], peer: null, conn: null, lastTry: 0,
+  peerOpts: { config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' },
+    { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' }] } },
+  hostId: code => 'ghosthalverport-' + code.toLowerCase(),
+  wire(c) { c.on('data', m => { if (m && typeof m === 'object' && typeof m.topic === 'string') this.h[m.topic]?.(m.data); }); },
+  openPeer(id) {
+    return new Promise((ok, bad) => {
+      const p = id ? new window.Peer(id, this.peerOpts) : new window.Peer(this.peerOpts);
+      const t = setTimeout(() => { p.destroy(); bad(new Error('timeout')); }, 10000);
+      p.on('open', () => { clearTimeout(t); ok(p); });
+      p.on('error', e => { if (!p.open) { clearTimeout(t); p.destroy(); bad(e); } });
+      p.on('disconnected', () => { if (!p.destroyed) setTimeout(() => { try { p.reconnect(); } catch (e) {} }, 1000); });
+    });
+  },
+  connectToHost() {
+    this.lastTry = Date.now();
+    return new Promise((ok, bad) => {
+      if (!this.peer || this.peer.destroyed) return bad(new Error('no peer'));
+      const c = this.peer.connect(this.hostId(Me.code), { reliable: true });
+      const t = setTimeout(() => { bad(new Error('No game is running with that code.')); try { c.close(); } catch (e) {} }, 9000);
+      c.on('open', () => { clearTimeout(t); this.conn = c; this.wire(c); ok(); });
+      c.on('close', () => { if (this.conn === c) this.conn = null; });
+      c.on('error', () => { if (this.conn === c) this.conn = null; });
+    });
+  },
+  async join(code) {
+    this.leave();
+    if (this.kind === 'room') {
+      this.r = await this.room.join('ghost-' + code.toLowerCase());
+      for (const t of ['state', 'act', 'hello']) this.r.on(t, m => { if (!m.sameTab) this.h[t]?.(m.data); });
+    } else if (this.kind === 'lan') {
+      this.es = new EventSource('ev?room=' + encodeURIComponent(code));
+      this.es.onmessage = ev => { try { const m = JSON.parse(ev.data); if (m.from !== this.id) this.h[m.topic]?.(m.data); } catch (e) {} };
+    } else if (this.kind === 'p2p') {
+      if (Me.dev === 'host') {
+        this.peer = await this.openPeer(this.hostId(code));
+        this.peer.on('connection', c => {
+          c.on('open', () => { this.conns.push(c); this.wire(c); });
+          c.on('close', () => { this.conns = this.conns.filter(x => x !== c); });
+        });
+      } else {
+        this.peer = await this.openPeer();
+        await this.connectToHost();
+      }
+    }
+  },
+  leave() { try { this.r?.leave(); } catch (e) {} this.r = null; this.es?.close(); this.es = null;
+    try { this.peer?.destroy(); } catch (e) {} this.peer = null; this.conn = null; this.conns = []; },
+  send(topic, data) {
+    if (this.kind === 'room' && this.r) this.r.emit(topic, data).catch(() => {});
+    else if (this.kind === 'lan' && this.es) fetch('tx?room=' + encodeURIComponent(Me.code), { method: 'POST', body: JSON.stringify({ topic, data, from: this.id }) }).catch(() => {});
+    else if (this.kind === 'p2p' && this.peer) {
+      const out = Me.dev === 'host' ? this.conns : this.conn ? [this.conn] : [];
+      for (const c of out) { try { if (c.open) c.send({ topic, data }); } catch (e) {} }
+      // a guest whose link dropped (phone slept, app switched) quietly reconnects
+      if (Me.dev === 'guest' && !this.conn && Date.now() - this.lastTry > 5000) {
+        if (this.peer.disconnected && !this.peer.destroyed) try { this.peer.reconnect(); } catch (e) {}
+        this.connectToHost().catch(() => {});
+      }
+    }
+  },
+  get online() { return this.kind !== 'none'; }
+};
+
+// ---------- board drawing ----------
+const svg = $('board'), NS = 'http://www.w3.org/2000/svg';
+const P = MAP.nodes;
+function drawBoard() {
+  const curve = (a, b, off) => {
+    const [x1, y1] = P[a], [x2, y2] = P[b], mx = (x1 + x2) / 2, my = (y1 + y2) / 2, dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1;
+    return `M${x1} ${y1}Q${mx - dy / L * off} ${my + dx / L * off} ${x2} ${y2}`;
+  };
+  const river = 'M' + MAP.river.map(p => p.join(' ')).join('L');
+  const type = i => adj[i].some(e => e.t === 'metro') ? 'metro' : adj[i].some(e => e.t === 'tram') ? 'tram' : 'cab';
+  const names = [[170, 105, 'NORTHGATE'], [520, 80, 'LANTERN HILL'], [845, 120, 'BELLMOOR'], [160, 640, 'SALTMARSH'], [510, 655, 'FOUNDRY ROW'], [850, 640, 'OLD QUAY']];
+  svg.innerHTML = `
+    <rect width="1000" height="700" fill="var(--land)"/>
+    ${names.map(([x, y, t]) => `<text class="dist" x="${x}" y="${y}">${t}</text>`).join('')}
+    <path d="${river}" fill="none" stroke="var(--water)" stroke-width="${MAP.riverHalf * 2}" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="${river}" fill="none" stroke="#ffffff" stroke-opacity=".25" stroke-width="2" stroke-dasharray="10 14" transform="translate(0 8)"/>
+    <g fill="none" stroke-linecap="round">
+      ${MAP.cab.map(([a, b]) => `<path d="M${P[a]}L${P[b]}" stroke="var(--street)" stroke-width="9"/>`).join('')}
+      ${MAP.cab.map(([a, b]) => `<path d="M${P[a]}L${P[b]}" stroke="var(--cab)" stroke-width="2.6"/>`).join('')}
+      ${MAP.tram.map(([a, b]) => `<path d="${curve(a, b, 12)}" stroke="var(--tram)" stroke-width="4.5"/>`).join('')}
+      ${MAP.metro.map(([a, b]) => `<path d="${curve(a, b, -22)}" stroke="var(--metro)" stroke-width="8" stroke-opacity=".85"/><path d="${curve(a, b, -22)}" stroke="#fff" stroke-width="2" stroke-dasharray="2 9" stroke-opacity=".9"/>`).join('')}
+      ${MAP.ferry.map(([a, b]) => `<path d="${curve(a, b, 18)}" stroke="var(--ferry)" stroke-width="3.5" stroke-dasharray="8 7"/>`).join('')}
+    </g>
+    <g id="possL"></g>
+    <g>${P.map(([x, y], i) => { const t = type(i); return `<g class="st" data-to="${i}"><circle class="b" cx="${x}" cy="${y}" r="${t === 'metro' ? 14 : 12.5}" stroke="${t === 'cab' ? 'var(--cab)' : `var(--${t})`}" ${t === 'metro' ? 'stroke-width="5"' : ''}/><text x="${x}" y="${y}">${i + 1}</text></g>`; }).join('')}</g>
+    <g id="tgL"></g><g id="pinL"></g>`;
+}
+const pinPath = 'M0 0C-7-10-13-16-13-25A13 13 0 1 1 13-25C13-16 7-10 0 0Z';
+function pinsFor(V) {
+  const L = $('pinL');
+  if (L.dataset.gid !== V.gid + V.seats.length) { L.innerHTML = ''; L.dataset.gid = V.gid + V.seats.length; }
+  const want = [];
+  V.seats.forEach((s, i) => { if (s.pos != null) want.push({ k: 's' + i, pos: s.pos, fill: s.color, label: i ? s.name.split(' ')[1][0] : 'G', ghost: !i }); });
+  if (V.seen && (V.seats[0].pos == null || V.seats[0].pos !== V.seen.pos)) want.push({ k: 'seen', pos: V.seen.pos, fill: 'none', label: 'R' + V.seen.round, seen: true });
+  const keep = new Set(want.map(w => w.k));
+  [...L.children].forEach(c => { if (!keep.has(c.dataset.k)) c.remove(); });
+  for (const w of want) {
+    let g = L.querySelector(`[data-k="${w.k}"]`);
+    if (!g) {
+      g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'pin'); g.dataset.k = w.k;
+      g.innerHTML = w.seen
+        ? `<path d="${pinPath}" fill="var(--card)" fill-opacity=".75" stroke="#4b3a78" stroke-width="2.5" stroke-dasharray="4 3"/><text y="-25" fill="#4b3a78" style="font-size:10px">${esc(w.label)}</text>`
+        : `<ellipse rx="9" ry="3" fill="#000" opacity=".25"/><path d="${pinPath}" fill="${esc(w.fill)}" stroke="${w.ghost ? '#4b3a78' : '#fff'}" stroke-width="2.5"/><text y="-25" fill="${w.ghost ? '#4b3a78' : '#fff'}">${esc(w.label)}</text>`;
+      L.appendChild(g);
+    } else if (w.seen) g.querySelector('text').textContent = w.label;
+    const [x, y] = P[w.pos];
+    const stack = want.filter(o => o.pos === w.pos), idx = stack.indexOf(w);
+    g.style.transform = `translate(${x + (stack.length > 1 ? (idx - (stack.length - 1) / 2) * 16 : 0)}px,${y - 6}px)`;
+  }
+}
+
+// ---------- view helpers ----------
+const mine = (V, si) => V && V.seats[si] && V.seats[si].ctrl === Me.dev;
+const hotseat = V => V && mine(V, 0) && V.seats.some((s, i) => i && s.ctrl === Me.dev);
+function myView() {
+  if (!G) return null;
+  let V = Me.dev === 'host' ? viewFor(G, 'host') : JSON.parse(JSON.stringify(G));
+  if (V.phase === 'play' && hotseat(V) && !(V.turn === 0 && Me.peek)) hideGhost(V);
+  return V;
+}
+function myTurn(V) { return V && V.phase === 'play' && mine(V, V.turn) && !(V.turn === 0 && hotseat(V) && !Me.peek); }
+function options(V) {
+  if (!myTurn(V)) return [];
+  const s = V.seats[V.turn];
+  if (s.pos == null) return [];
+  const occ = new Set(V.seats.slice(1).map(x => x.pos));
+  return legalFrom(s.pos, s.tk, s.role, occ);
+}
+
+// ---------- rendering ----------
+function render() {
+  const V = myView();
+  const opts = options(V);
+  // board overlays
+  $('possL').innerHTML = V && V.phase === 'play' && Me.showPoss && !mine(V, 0) ? V.poss.map(p => `<circle class="poss" cx="${P[p][0]}" cy="${P[p][1]}" r="19"/>`).join('') : '';
+  const tos = [...new Set(opts.map(o => o.to))];
+  $('tgL').innerHTML = tos.map(t => `<circle class="tg${Me.sel === t ? ' sel' : ''}" data-to="${t}" cx="${P[t][0]}" cy="${P[t][1]}" r="19"/>`).join('');
+  if (V && V.phase !== 'lobby') pinsFor(V); else $('pinL').innerHTML = '';
+  renderStatus(V);
+  const pnl = $('panel');
+  if (Me.screen === 'home') pnl.innerHTML = homeHTML();
+  else if (V && V.phase === 'lobby' || (Me.screen === 'lobby' && !V)) pnl.innerHTML = lobbyHTML(V);
+  else if (V) pnl.innerHTML = gameHTML(V, opts);
+  // keep your pawn in sight when zoomed
+  if (V && V.phase === 'play') {
+    const key = V.gid + ':' + V.v;
+    if (myTurn(V) && Me.lastTurnKey !== key) { Me.lastTurnKey = key; scrollToNode(V.seats[V.turn].pos); }
+  }
+}
+function renderStatus(V) {
+  let main = 'Halverport after dark', sub = 'Host a game or join your friend’s to begin.';
+  if (V && V.phase === 'lobby') { main = 'Getting the squad together'; sub = Me.dev === 'host' ? 'Pick who plays which piece, then start.' : 'Waiting for the host to start the chase.'; }
+  if (V && V.phase === 'play') {
+    const s = V.seats[V.turn], r = Math.min(V.log.length + (V.turn === 0 ? 1 : 0), ROUNDS);
+    const nr = REVEAL.find(x => x >= Math.max(r, 1) && x > V.log.length);
+    main = `Round ${r} of ${ROUNDS} · ${s.name}${myTurn(V) ? ' — your move' : ''}`;
+    sub = nr ? `The Ghost surfaces on round ${nr}.` : 'No more sightings. Corner the Ghost before round 24 ends.';
+  }
+  if (V && V.phase === 'over') { main = V.winner === 'insp' ? 'The inspectors win' : 'The Ghost wins'; sub = V.why; }
+  $('status').innerHTML = `${esc(main)}<small>${esc(sub)}</small>`;
+}
+function netLine() {
+  if (Net.kind === 'room') return 'Online play is ready. On the second device, open this same page, tap Join, and type the code.';
+  if (Net.kind === 'p2p') return 'Online play is ready. On the second phone, open this same web address, tap Join, and type the code.';
+  if (Net.kind === 'lan') return 'Wi‑Fi play is ready through the local server. On the second device, open the same address, tap Join, and type the code.';
+  return 'Online play isn’t available in this view. You can still play here against the computer, or pass one device around.';
+}
+function homeHTML() {
+  return `<div class="card"><h2>Start a chase</h2>
+    <p class="mute">${esc(netLine())}</p>
+    <div class="row"><button class="btn pri" data-a="host">Host a game</button></div>
+    <h3 style="margin-top:16px">Join a friend</h3>
+    <div class="row"><input class="codein" id="codein" maxlength="4" placeholder="CODE" autocomplete="off" aria-label="Game code" ${Net.online ? '' : 'disabled'}>
+    <button class="btn" data-a="join" ${Net.online ? '' : 'disabled'}>Join</button></div>
+    <p class="mute" id="joinmsg"></p></div>${rulesHTML(true)}`;
+}
+function rulesHTML(open) {
+  return `<details class="card" ${open ? 'open' : ''}><summary>How to play</summary><ul>
+    <li>The <b>Ghost</b> moves in secret. Each round it hands in a ticket (Cab, Tram, Metro or Shadow), and the inspectors see only the ticket type.</li>
+    <li>On rounds <b>3, 8, 13, 18 and 24</b> the Ghost must surface and its station is shown.</li>
+    <li><b>Inspectors</b> move after the Ghost. Each ticket rides one link of its colour. Two inspectors can't share a station.</li>
+    <li>A <b>Shadow</b> ticket rides any link, including the ferry, and hides which kind it was. A <b>Double</b> move lets the Ghost go twice in one turn.</li>
+    <li>Tickets the inspectors spend go to the Ghost. Inspectors win by landing on the Ghost. The Ghost wins by lasting 24 rounds.</li></ul></details>`;
+}
+const PRESETS = [
+  ['You are the Ghost', 'Friend and computers hunt you', ['host', 'guest', 'npc', 'npc', 'npc', 'npc']],
+  ['Friend is the Ghost', 'You and computers hunt', ['guest', 'host', 'npc', 'npc', 'npc', 'npc']],
+  ['Team up', 'You two hunt a computer Ghost', ['npc', 'host', 'guest', 'npc', 'npc', 'npc']],
+  ['Solo', 'You hunt a computer Ghost', ['npc', 'host', 'npc', 'npc', 'npc', 'npc']]];
+function lobbyHTML(V) {
+  const host = Me.dev === 'host';
+  const cfg = host ? lobby : (V && V.cfg) || lobby;
+  const friendOn = Date.now() - Me.friendSeen < 10000;
+  const needsFriend = cfg.ctrl.slice(0, cfg.n + 1).includes('guest');
+  const seatNames = ['The Ghost', ...INSP.slice(0, cfg.n).map(x => 'Inspector ' + x[0])];
+  const colors = ['#f4f2fb', ...INSP.map(x => x[1])];
+  const npcCount = cfg.ctrl.slice(0, cfg.n + 1).filter(c => c === 'npc').length;
+  const seatRow = (nm, i) => `<div class="seat"><span class="dot" style="background:${colors[i]}"></span><span>${esc(nm)}</span>${host
+    ? `<select data-seat="${i}" aria-label="${esc(nm)} played by">${['host', 'guest', 'npc'].map(c => `<option value="${c}" ${cfg.ctrl[i] === c ? 'selected' : ''} ${c === 'guest' && !Net.online ? 'disabled' : ''}>${CTRL[c]}</option>`).join('')}</select>`
+    : `<b>${cfg.ctrl[i] === 'guest' ? 'You' : cfg.ctrl[i] === 'host' ? 'Host' : 'Computer'}</b>`}</div>`;
+  return `<div class="card">${host ? `<h2>Your game</h2>
+      ${Net.online ? `<p class="mute" style="margin:0">Game code</p><div class="code">${esc(Me.code)}</div>
+      <p class="mute">${friendOn ? '✅ Your friend has joined.' : 'Waiting for your friend. ' + esc(netLine())}</p>` : `<p class="mute">${esc(netLine())}</p>`}
+      <h3>Quick setups</h3><div class="presets">${PRESETS.map((p, i) => `<button class="btn" data-preset="${i}" ${!Net.online && p[2].slice(0, 3).includes('guest') ? 'disabled' : ''}><b>${p[0]}</b><br><span class="mute">${p[1]}</span></button>`).join('')}</div>
+      <h3 style="margin-top:14px">Inspectors</h3>
+      <div class="seg">${[3, 4, 5].map(n => `<button data-n="${n}" aria-pressed="${cfg.n === n}">${n}</button>`).join('')}</div>`
+    : `<h2>Joined game ${esc(Me.code)}</h2><p class="mute">The host is setting things up. Seats marked <b>You</b> are yours.</p>`}
+    <div style="margin-top:12px">${seatNames.map(seatRow).join('')}</div>
+    <p class="mute">${npcCount} computer player${npcCount === 1 ? '' : 's'}.</p>
+    ${host ? `<div class="row"><button class="btn pri" data-a="start" ${needsFriend && !friendOn ? 'disabled' : ''}>Start the chase</button><button class="btn" data-a="home">Back</button></div>
+      ${needsFriend && !friendOn ? '<p class="mute">Start unlocks when your friend joins, or set their seats to Computer.</p>' : ''}` : `<button class="btn" data-a="home">Leave</button>`}
+    </div>${rulesHTML(false)}`;
+}
+function gameHTML(V, opts) {
+  const s = V.seats[V.turn], host = Me.dev === 'host';
+  let act = '';
+  if (V.phase === 'over') {
+    act = `<div class="banner ${V.winner === 'ghost' ? 'ghost' : ''}"><h2>${V.winner === 'insp' ? 'Caught!' : 'The Ghost got away'}</h2><p>${esc(V.why)}</p>
+      <p>The Ghost's route: ${V.log.map((e, i) => `${i + 1}:${e.pos + 1}`).join(' → ')}</p>
+      ${host ? '<div class="row"><button class="btn" data-a="again">Play again</button><button class="btn" data-a="lobby">Change players</button></div>' : '<p>Waiting for the host to start another round.</p>'}</div>`;
+  } else if (V.turn === 0 && hotseat(V) && !Me.peek && mine(V, 0)) {
+    act = `<div class="curtain"><h3>The Ghost's turn</h3><p>Inspectors, look away. Ghost player, tap below to see where you are.</p><button class="btn pri" data-a="peek">I'm the Ghost, show me</button></div>`;
+  } else if (myTurn(V)) {
+    const isG = V.turn === 0;
+    const here = Me.sel != null ? opts.filter(o => o.to === Me.sel) : [];
+    const canDbl = isG && !V.dblLeft && s.tk.double > 0 && V.log.length <= ROUNDS - 2;
+    act = `<div class="card"><h3>${esc(s.name)}: your move</h3>
+      <p class="mute" style="margin:0">${isG && V.dblLeft === 1 ? 'Second step of your Double move. ' : ''}You are at station ${s.pos + 1}. Tap a glowing station${Me.sel != null ? '' : ' to choose where to go'}.</p>
+      ${here.length ? `<p style="margin:8px 0 0">To station <b>${Me.sel + 1}</b> by:</p><div class="choose">${here.map(o => `<button class="btn t-${o.tk}" data-tk="${o.tk}">${TNAME[o.tk]} (${s.tk[o.tk]})</button>`).join('')}</div>` : ''}
+      ${canDbl ? `<label class="chk"><input type="checkbox" id="dbl" ${Me.dbl ? 'checked' : ''}> Play a Double move this turn (${s.tk.double} left)</label>` : ''}
+      ${Me.pending ? '<p class="mute">Sending your move…</p>' : ''}</div>`;
+  } else {
+    const who = s.ctrl === 'npc' ? 'The computer is moving ' + s.name : s.ctrl === Me.dev ? s.name : 'Waiting for ' + (Me.dev === 'host' ? 'your friend' : 'the host') + ' (' + s.name + ')';
+    act = `<div class="card"><h3>${esc(who)}…</h3><p class="mute" style="margin:0">${V.turn === 0 ? 'The Ghost is choosing a route in secret.' : 'Watch the board.'}</p></div>`;
+  }
+  const logCells = Array.from({ length: ROUNDS }, (_, i) => {
+    const e = V.log[i], rev = REVEAL.includes(i + 1);
+    return `<div class="slot ${rev ? 'rev' : ''} ${e ? 'used t-' + e.t : ''}" title="Round ${i + 1}${rev ? ', Ghost surfaces' : ''}"><span class="n">${i + 1}</span>${e ? (e.pos != null ? `<b>${e.pos + 1}</b>` : '') : rev ? '◉' : ''}</div>`;
+  }).join('');
+  const players = V.seats.map((p, i) => `<div class="p ${V.phase === 'play' && V.turn === i ? 'now' : ''}"><span class="dot" style="background:${esc(p.color)};margin-top:3px"></span><div>
+      <div class="who">${esc(p.name)} <span>· ${p.ctrl === Me.dev ? 'You' : p.ctrl === 'npc' ? 'Computer' : Me.dev === 'host' ? 'Friend' : 'Host'}${p.pos != null ? ' · at ' + (p.pos + 1) : ''}</span></div>
+      <div class="tks">${Object.entries(p.tk).map(([k, n]) => `<span class="tk t-${k}">${TNAME[k]} ${n}</span>`).join('')}</div></div></div>`).join('');
+  const friendOn = Date.now() - Me.friendSeen < 10000;
+  const hasGuest = V.seats.some(x => x.ctrl === 'guest');
+  return `${act}
+    <div class="card"><h3>The Ghost's travel log</h3><div class="log">${logCells}</div>
+    <p class="mute" style="margin:6px 0 0">Ringed rounds are sightings.${mine(V, 0) || V.phase === 'over' ? ' Numbers show the Ghost’s real stations.' : ''}</p>
+    ${V.phase === 'play' && !mine(V, 0) ? `<label class="chk"><input type="checkbox" id="showPoss" ${Me.showPoss ? 'checked' : ''}> Show where the Ghost could be (${V.poss.length} stations)</label>` : ''}</div>
+    <div class="card"><h3>Players</h3><div class="plist">${players}</div></div>
+    <div class="card"><h3>Dispatch</h3><ol class="feed">${V.feed.map(f => `<li>${esc(f)}</li>`).join('')}</ol></div>
+    ${host ? `<div class="card"><div class="row">${hasGuest ? `<span class="mute" style="flex:1">${friendOn ? 'Friend connected' : 'Friend seems offline'}</span>${friendOn ? '' : '<button class="btn" data-a="takeover">Computer plays their pieces</button>'}` : ''}
+      <button class="btn" data-a="lobby">End and change players</button></div>${Net.online ? `<p class="mute" style="margin:8px 0 0">Game code ${esc(Me.code)}</p>` : ''}</div>` : `<div class="card"><button class="btn" data-a="home">Leave game</button></div>`}
+    ${rulesHTML(false)}`;
+}
+
+// ---------- host logic ----------
+function broadcast() {
+  if (Me.dev !== 'host' || !Net.online || !Me.code) return;
+  let data = G ? viewFor(G, 'guest') : { phase: 'lobby', cfg: lobby, gid: 'lobby', v: 0 };
+  if (data.phase === 'lobby') data = { phase: 'lobby', cfg: lobby, gid: 'lobby', v: 0 };
+  while (JSON.stringify(data).length > 3800 && data.feed && data.feed.length > 1) data.feed.pop();
+  Net.send('state', data);
+}
+function changed() { Me.sel = null; Me.dbl = false; Me.pending = null; broadcast(); render(); scheduleNPC(); }
+function scheduleNPC() {
+  clearTimeout(npcTimer);
+  if (Me.dev !== 'host' || !G || G.phase !== 'play') return;
+  if (G.seats[G.turn].ctrl !== 'npc') return;
+  npcTimer = setTimeout(() => {
+    if (!G || G.phase !== 'play' || G.seats[G.turn].ctrl !== 'npc') return;
+    const a = G.turn === 0 ? ghostAI(G) : inspAI(G, G.turn);
+    if (a && apply(G, a)) changed();
+  }, G.turn === 0 ? 900 : 750);
+}
+function hostAct(a) {
+  const before = G.turn;
+  if (apply(G, a)) { if (before === 0 && G.turn !== 0) Me.peek = false; changed(); }
+}
+const newCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
+async function startHosting() {
+  Me.dev = 'host'; Me.screen = 'lobby'; G = null;
+  Me.code = newCode();
+  if (!Net.online) lobby.ctrl = lobby.ctrl.map(c => c === 'guest' ? 'npc' : c);
+  render();
+  if (Net.online) {
+    let ok = false;
+    for (let i = 0; i < 3 && !ok; i++) {
+      try { await Net.join(Me.code); ok = true; }
+      catch (e) { if (Net.kind === 'p2p' && e && e.type === 'unavailable-id') { Me.code = newCode(); render(); } else break; }
+    }
+    if (!ok) { Net.kind = 'none'; setNet(); lobby.ctrl = lobby.ctrl.map(c => c === 'guest' ? 'npc' : c); }
+    broadcast(); render();
+  }
+}
+Net.on('hello', () => { if (Me.dev !== 'host') return; const was = Date.now() - Me.friendSeen < 10000; Me.friendSeen = Date.now(); broadcast(); if (!was) { friendWas = true; render(); } });
+Net.on('act', d => {
+  if (Me.dev !== 'host' || !G || G.phase !== 'play' || !d || d.v !== G.v || G.seats[G.turn].ctrl !== 'guest') return;
+  Me.friendSeen = Date.now();
+  hostAct({ to: Number(d.to), tk: String(d.tk), dbl: !!d.dbl });
+});
+
+// ---------- guest logic ----------
+async function joinGame(code) {
+  code = (code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  const msg = $('joinmsg');
+  if (code.length !== 4) { if (msg) msg.textContent = 'Codes are four letters or digits.'; return; }
+  if (msg) msg.textContent = 'Connecting…';
+  Me.dev = 'guest'; Me.code = code; G = null;
+  try { await Net.join(code); } catch (e) { if ($('joinmsg')) $('joinmsg').textContent = (e && /code/.test(e.message) ? e.message + ' Check it with the host.' : 'Could not connect. Try again in a moment.'); Net.leave(); Me.dev = null; return; }
+  Net.send('hello', {});
+  if (msg) msg.textContent = 'Connected. Waiting for the host…';
+  setTimeout(() => { if (Me.dev === 'guest' && !G && $('joinmsg')) $('joinmsg').textContent = 'No host answered yet. Check the code, and keep the host’s page open.'; }, 6000);
+}
+function clean(d) {
+  const num = x => (x != null && Number.isFinite(+x) ? Math.trunc(+x) : null);
+  const node = x => { const n = num(x); return n != null && n >= 0 && n < N ? n : null; };
+  const KEYS = ['cab', 'tram', 'metro', 'shadow', 'double'];
+  const ctrl = x => ['host', 'guest', 'npc'].includes(x) ? x : 'npc';
+  const txt = x => String(x ?? '').slice(0, 200);
+  if (d.phase === 'lobby') { const n = [3, 4, 5].includes(+(d.cfg && d.cfg.n)) ? +d.cfg.n : 4; return { phase: 'lobby', gid: 'lobby', v: 0, cfg: { n, ctrl: Array.from({ length: 6 }, (_, i) => ctrl(d.cfg && d.cfg.ctrl && d.cfg.ctrl[i])) } }; }
+  if (!['play', 'over'].includes(d.phase) || !Array.isArray(d.seats) || d.seats.length < 4) return null;
+  const seats = d.seats.slice(0, 6).map((s, i) => ({ role: i ? 'insp' : 'ghost', name: i ? 'Inspector ' + INSP[i - 1][0] : 'The Ghost', color: i ? INSP[i - 1][1] : '#f4f2fb', ctrl: ctrl(s && s.ctrl), pos: node(s && s.pos),
+    tk: Object.fromEntries(KEYS.filter(k => s && s.tk && k in s.tk).map(k => [k, Math.max(0, num(s.tk[k]) || 0)])) }));
+  return { gid: txt(d.gid).slice(0, 12), v: num(d.v) || 0, phase: d.phase, cfg: { n: seats.length - 1, ctrl: seats.map(s => s.ctrl) }, seats,
+    turn: Math.min(Math.max(num(d.turn) || 0, 0), seats.length - 1), dblLeft: num(d.dblLeft) || 0,
+    log: (Array.isArray(d.log) ? d.log.slice(0, ROUNDS) : []).map(e => ({ t: KEYS.includes(e && e.t) ? e.t : 'cab', rev: !!(e && e.rev), pos: node(e && e.pos) })),
+    seen: d.seen && node(d.seen.pos) != null ? { pos: node(d.seen.pos), round: num(d.seen.round) || 0 } : null,
+    poss: (Array.isArray(d.poss) ? d.poss : []).map(node).filter(x => x != null),
+    winner: d.winner === 'insp' ? 'insp' : d.winner === 'ghost' ? 'ghost' : null, why: txt(d.why), feed: (Array.isArray(d.feed) ? d.feed.slice(0, 6) : []).map(txt) };
+}
+let lastState = '';
+Net.on('state', raw => {
+  if (Me.dev !== 'guest' || !raw || typeof raw !== 'object') return;
+  const d = clean(raw); if (!d) return;
+  if (G && d.gid === G.gid && d.v < G.v) return;
+  const js = JSON.stringify(d), fresh = js !== lastState; lastState = js;
+  if (G && d.gid === G.gid && d.v !== G.v) { Me.sel = null; Me.dbl = false; Me.pending = null; }
+  if (G && (d.gid !== G.gid)) { Me.sel = null; Me.pending = null; Me.peek = false; }
+  if (G && G.turn === 0 && d.turn !== 0) Me.peek = false;
+  G = d; Me.screen = 'game';
+  if (fresh) render();
+});
+function guestAct(a) {
+  Me.pending = { ...a, v: G.v };
+  Net.send('act', Me.pending); render();
+}
+
+// ---------- shared timers ----------
+setInterval(() => {
+  if (Me.dev === 'host') broadcast();
+  if (Me.dev === 'guest') { Net.send('hello', {}); if (Me.pending && G && Me.pending.v === G.v) Net.send('act', Me.pending); }
+}, 2500);
+let friendWas = false;
+setInterval(() => { const on = Date.now() - Me.friendSeen < 10000; if (Me.dev === 'host' && on !== friendWas) { friendWas = on; render(); } }, 2000);
+
+// ---------- input ----------
+function doMove(tk) {
+  const V = myView(); if (!myTurn(V) || Me.sel == null || Me.pending) return;
+  const a = { to: Me.sel, tk, dbl: V.turn === 0 && Me.dbl && !V.dblLeft };
+  Me.dev === 'host' ? hostAct(a) : guestAct(a);
+}
+svg.addEventListener('click', e => {
+  const el = e.target.closest('[data-to]'); if (!el) return;
+  const V = myView(), to = Number(el.dataset.to);
+  const here = options(V).filter(o => o.to === to);
+  if (!here.length) return;
+  Me.sel = to;
+  if (here.length === 1 && V.turn !== 0) return doMove(here[0].tk);
+  render();
+});
+$('panel').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const a = b.dataset.a;
+  if (b.dataset.tk) return doMove(b.dataset.tk);
+  if (b.dataset.preset != null) { lobby.ctrl = PRESETS[b.dataset.preset][2].slice(); broadcast(); return render(); }
+  if (b.dataset.n) { lobby.n = Number(b.dataset.n); broadcast(); return render(); }
+  if (a === 'host') return startHosting();
+  if (a === 'join') return joinGame($('codein').value);
+  if (a === 'home') { Net.leave(); Me.dev = null; G = null; lastState = ''; Me.screen = 'home'; clearTimeout(npcTimer); return render(); }
+  if (a === 'start' || a === 'again') {
+    const cfg = { n: lobby.n, ctrl: lobby.ctrl.slice(0, lobby.n + 1) };
+    if (a === 'again' && G) cfg.ctrl = G.cfg.ctrl, cfg.n = G.cfg.n;
+    G = newGame(cfg); Me.screen = 'game'; Me.peek = false; Me.showPoss = false; return changed();
+  }
+  if (a === 'lobby') { if (G) lobby = { n: G.cfg.n, ctrl: [...G.cfg.ctrl, 'npc', 'npc', 'npc', 'npc', 'npc'].slice(0, 6) }; G = null; Me.screen = 'lobby'; clearTimeout(npcTimer); broadcast(); return render(); }
+  if (a === 'peek') { Me.peek = true; return render(); }
+  if (a === 'takeover') { G.seats.forEach(s => { if (s.ctrl === 'guest') s.ctrl = 'npc'; }); G.cfg.ctrl = G.seats.map(s => s.ctrl); G.v++; return changed(); }
+});
+$('panel').addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.seat) { lobby.ctrl[Number(t.dataset.seat)] = t.value; broadcast(); return render(); }
+  if (t.id === 'dbl') { Me.dbl = t.checked; return; }
+  if (t.id === 'showPoss') { Me.showPoss = t.checked; return render(); }
+});
+$('panel').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'codein') joinGame(e.target.value); });
+
+// ---------- zoom ----------
+function setZoom(z) { Me.zoom = Math.max(1, Math.min(3, z)); svg.style.width = Me.zoom * 100 + '%'; }
+function scrollToNode(n) {
+  if (n == null || Me.zoom <= 1) return;
+  const bw = $('bw'), r = svg.getBoundingClientRect(), k = r.width / 1000;
+  bw.scrollTo({ left: P[n][0] * k - bw.clientWidth / 2, top: P[n][1] * k - bw.clientHeight / 2, behavior: 'smooth' });
+}
+$('zin').onclick = () => { setZoom(Me.zoom + 0.5); const V = myView(); if (V && V.phase === 'play') scrollToNode(V.seats[V.turn].pos ?? V.seats[1].pos); };
+$('zout').onclick = () => setZoom(Me.zoom - 0.5);
+if (innerWidth < 600) setZoom(1.5);
+
+function setNet() {
+  const el = $('net');
+  el.textContent = Net.kind === 'room' ? 'Online: Claude room' : Net.kind === 'lan' ? 'Online: local Wi‑Fi server' : Net.kind === 'p2p' ? 'Online: direct link' : 'Offline: this device only';
+  el.classList.toggle('on', Net.online);
+}
+drawBoard(); render();
+Net.init().then(() => { setNet(); render(); });
+window.__ENGINE = ENGINE;
+}
+</script>
+</body>
+</html>
