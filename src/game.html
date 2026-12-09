@@ -63,7 +63,7 @@ input.codein{width:8.5em;min-height:44px;font-size:22px;letter-spacing:.2em;text
 .slot.used{border-style:solid;color:#fff;font-weight:800}
 .slot b{font-size:13px}
 .slot .n{position:absolute;top:1px;left:3px;font-size:9px;opacity:.8}
-.t-cab{background:var(--cab)}.t-tram{background:var(--tram)}.t-metro{background:var(--metro)}.t-shadow{background:var(--shadow)}
+.t-cab{background:var(--cab)}.t-tram{background:var(--tram)}.t-metro{background:var(--metro)}.t-shadow{background:var(--shadow)}.t-boat{background:var(--ferry)}
 .plist{display:flex;flex-direction:column}
 .p{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;padding:7px 6px;border-radius:9px;align-items:start}
 .p.now{background:color-mix(in srgb,var(--acc) 13%,transparent)}
@@ -113,7 +113,7 @@ details ul{padding-left:18px;margin:6px 0;font-size:14px}
       <div class="zoom row"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></div>
     </div>
     <div class="boardwrap" id="bw"><svg id="board" viewBox="0 0 1000 700" role="img" aria-label="City map of Halverport"></svg></div>
-    <div class="legend"><span><i style="background:var(--cab)"></i>Cab street</span><span><i style="background:var(--tram)"></i>Tram line</span><span><i style="background:var(--metro)"></i>Metro</span><span><i style="background:var(--ferry)"></i>Ferry (Shadow ticket only)</span><span><i style="background:#8a52d6;opacity:.5"></i>Where the Ghost could be</span></div>
+    <div class="legend"><span><i style="background:var(--cab)"></i>Cab street</span><span><i style="background:var(--tram)"></i>Tram line</span><span><i style="background:var(--metro)"></i>Metro</span><span><i style="background:var(--ferry)"></i>Ferry (Ghost only)</span><span><i style="background:#8a52d6;opacity:.5"></i>Where the Ghost could be</span></div>
   </section>
   <aside class="panel" id="panel"></aside>
 </main>
@@ -125,11 +125,12 @@ const MAP = __MAP__;
 // ===================== ENGINE START (pure game logic, no DOM) =====================
 const N = MAP.nodes.length;
 const REVEAL = [3, 8, 13, 18, 24], ROUNDS = 24;
-const TNAME = { cab: 'Cab', tram: 'Tram', metro: 'Metro', shadow: 'Shadow', double: 'Double' };
+const TNAME = { cab: 'Cab', tram: 'Tram', metro: 'Metro', boat: 'Boat', shadow: 'Shadow', double: 'Double' };
+const NEED = t => t === 'ferry' ? 'boat' : t;   // ticket that rides a link of this kind
 const INSP = [['Blue', '#2f6fdf'], ['Orange', '#e07b00'], ['Purple', '#8b4fd0'], ['Teal', '#0e9aa7'], ['Rose', '#c2185b']];
 const adj = Array.from({ length: N }, () => []);
 for (const t of ['cab', 'tram', 'metro', 'ferry']) for (const [a, b] of MAP[t]) { adj[a].push({ to: b, t }); adj[b].push({ to: a, t }); }
-// inspector-reach distances (no ferry)
+// how many moves apart two stations are for an inspector (the ferry is the Ghost's alone)
 const DI = new Uint8Array(N * N).fill(99);
 for (let s = 0; s < N; s++) {
   DI[s * N + s] = 0; const q = [s];
@@ -142,7 +143,7 @@ function legalFrom(pos, tk, role, occ) {
   const add = (to, t) => { const k = to + t; if (!seen.has(k)) { seen.add(k); out.push({ to, tk: t }); } };
   for (const e of adj[pos]) {
     if (occ.has(e.to)) continue;
-    if (e.t !== 'ferry' && tk[e.t] > 0) add(e.to, e.t);
+    if (tk[NEED(e.t)] > 0 && (e.t !== 'ferry' || role === 'ghost')) add(e.to, NEED(e.t));
     if (role === 'ghost' && tk.shadow > 0) add(e.to, 'shadow');
   }
   return out;
@@ -151,12 +152,12 @@ const occOf = G => new Set(G.seats.slice(1).map(s => s.pos));
 const legal = (G, si) => { const s = G.seats[si]; return legalFrom(s.pos, s.tk, s.role, occOf(G)); };
 function spread(P, tk, occ) {
   const S = new Set();
-  for (const p of P) for (const e of adj[p]) if ((tk === 'shadow' || e.t === tk) && !occ.has(e.to)) S.add(e.to);
+  for (const p of P) for (const e of adj[p]) if ((tk === 'shadow' || NEED(e.t) === tk) && !occ.has(e.to)) S.add(e.to);
   return [...S];
 }
 function newGame(cfg) {
   const st = shuffle([...MAP.starts]);
-  const seats = [{ role: 'ghost', name: 'The Ghost', color: '#f4f2fb', ctrl: cfg.ctrl[0], pos: st[0], tk: { cab: 4, tram: 3, metro: 3, shadow: cfg.n, double: 2 } }];
+  const seats = [{ role: 'ghost', name: 'The Ghost', color: '#f4f2fb', ctrl: cfg.ctrl[0], pos: st[0], tk: { cab: 4, tram: 3, metro: 3, boat: 3, shadow: cfg.n, double: 2 } }];
   for (let i = 0; i < cfg.n; i++) seats.push({ role: 'insp', name: 'Inspector ' + INSP[i][0], color: INSP[i][1], ctrl: cfg.ctrl[i + 1], pos: st[i + 1], tk: { cab: 13, tram: 8, metro: 4 } });
   const occ = new Set(seats.slice(1).map(s => s.pos));
   return { gid: Math.random().toString(36).slice(2, 8), v: 1, phase: 'play', cfg, seats, turn: 0, log: [], dblLeft: 0, seen: null,
@@ -384,6 +385,9 @@ function drawBoard() {
     return `M${x1} ${y1}Q${mx - dy / L * off} ${my + dx / L * off} ${x2} ${y2}`;
   };
   const river = 'M' + MAP.river.map(p => p.join(' ')).join('L');
+  // a boat route bows out to the middle of the river between its two piers
+  const riverAt = x => { const R = MAP.river; for (let i = 1; i < R.length; i++) if (R[i][0] >= x) { const t = (x - R[i - 1][0]) / (R[i][0] - R[i - 1][0]); return R[i - 1][1] + t * (R[i][1] - R[i - 1][1]); } return R[R.length - 1][1]; };
+  const boat = (a, b) => { const [x1, y1] = P[a], [x2, y2] = P[b], mx = (x1 + x2) / 2, cy = 2 * riverAt(mx) - (y1 + y2) / 2; return `M${x1} ${y1}Q${mx} ${cy} ${x2} ${y2}`; };
   const type = i => adj[i].some(e => e.t === 'metro') ? 'metro' : adj[i].some(e => e.t === 'tram') ? 'tram' : 'cab';
   const names = [[170, 105, 'NORTHGATE'], [520, 80, 'LANTERN HILL'], [845, 120, 'BELLMOOR'], [160, 640, 'SALTMARSH'], [510, 655, 'FOUNDRY ROW'], [850, 640, 'OLD QUAY']];
   svg.innerHTML = `
@@ -396,7 +400,10 @@ function drawBoard() {
       ${MAP.cab.map(([a, b]) => `<path d="M${P[a]}L${P[b]}" stroke="var(--cab)" stroke-width="2.6"/>`).join('')}
       ${MAP.tram.map(([a, b]) => `<path d="${curve(a, b, 12)}" stroke="var(--tram)" stroke-width="4.5"/>`).join('')}
       ${MAP.metro.map(([a, b]) => `<path d="${curve(a, b, -22)}" stroke="var(--metro)" stroke-width="8" stroke-opacity=".85"/><path d="${curve(a, b, -22)}" stroke="#fff" stroke-width="2" stroke-dasharray="2 9" stroke-opacity=".9"/>`).join('')}
-      ${MAP.ferry.map(([a, b]) => `<path d="${curve(a, b, 18)}" stroke="var(--ferry)" stroke-width="3.5" stroke-dasharray="8 7"/>`).join('')}
+      ${MAP.ferry.map(([a, b]) => { const d = boat(a, b); return `<path d="${d}" stroke="var(--land)" stroke-opacity=".3" stroke-width="9"/><path d="${d}" stroke="var(--ferry)" stroke-width="4.5" stroke-dasharray="10 6"/>`; }).join('')}
+    </g>
+    <g fill="none" stroke="var(--ferry)" stroke-width="3">
+      ${MAP.piers.map(i => `<circle cx="${P[i][0]}" cy="${P[i][1]}" r="19" stroke-dasharray="5 3"/>`).join('')}
     </g>
     <g id="possL"></g>
     <g>${P.map(([x, y], i) => { const t = type(i); return `<g class="st" data-to="${i}"><circle class="b" cx="${x}" cy="${y}" r="${t === 'metro' ? 14 : 12.5}" stroke="${t === 'cab' ? 'var(--cab)' : `var(--${t})`}" ${t === 'metro' ? 'stroke-width="5"' : ''}/><text x="${x}" y="${y}">${i + 1}</text></g>`; }).join('')}</g>
@@ -528,10 +535,11 @@ function homeHTML() {
 }
 function rulesHTML(open) {
   return `<details class="card" ${open ? 'open' : ''}><summary>How to play</summary><ul>
-    <li>The <b>Ghost</b> moves in secret. Each round it hands in a ticket (Cab, Tram, Metro or Shadow), and the inspectors see only the ticket type.</li>
+    <li>The <b>Ghost</b> moves in secret. Each round it hands in a ticket (Cab, Tram, Metro, Boat or Shadow), and the inspectors see only the ticket type.</li>
     <li>On rounds <b>3, 8, 13, 18 and 24</b> the Ghost must surface and its station is shown.</li>
     <li><b>Inspectors</b> move after the Ghost. Each ticket rides one link of its colour. Two inspectors can't share a station.</li>
-    <li>A <b>Shadow</b> ticket rides any link, including the ferry, and hides which kind it was. A <b>Double</b> move lets the Ghost go twice in one turn.</li>
+    <li>Only the <b>Ghost</b> can take the <b>Ferry</b>. It runs between five piers (the stations with a dashed blue ring) and covers long distances along and across the river. One hop costs a <b>Boat</b> ticket.</li>
+    <li>A <b>Shadow</b> ticket rides any link, the ferry included, and hides which kind it was. A <b>Double</b> move lets the Ghost go twice in one turn.</li>
     <li>Tickets the inspectors spend go to the Ghost. Inspectors win by landing on the Ghost. The Ghost wins by lasting 24 rounds.</li></ul></details>`;
 }
 const PRESETS = [
@@ -708,7 +716,7 @@ async function joinGame(code) {
 function clean(d) {
   const num = x => (x != null && Number.isFinite(+x) ? Math.trunc(+x) : null);
   const node = x => { const n = num(x); return n != null && n >= 0 && n < N ? n : null; };
-  const KEYS = ['cab', 'tram', 'metro', 'shadow', 'double'];
+  const KEYS = ['cab', 'tram', 'metro', 'boat', 'shadow', 'double'];
   const ctrl = x => ['host', 'npc', 'open'].includes(x) || (typeof x === 'string' && /^p:[a-z0-9]{3,16}$/.test(x)) ? x : 'npc';
   const txt = x => String(x ?? '').slice(0, 200);
   const names = {};

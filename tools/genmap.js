@@ -95,15 +95,16 @@ for (let k = 0; k < 4; k++) { const l = line(220, 360, 5, metroUsed, true, [0,8,
 const pairs = ls => { const s = new Set(), out = []; ls.forEach(l => l.slice(1).forEach((b, i) => { const a = l[i], key = Math.min(a, b) + '-' + Math.max(a, b); if (!s.has(key)) { s.add(key); out.push([a, b]); } })); return out; };
 const tram = pairs(tramLines), metro = pairs(metroLines);
 
-// Ferry: piers near the river, linked in order along it (Shadow ticket only)
+// Ferry (Ghost only): five piers far apart on alternating banks. Each hop crosses the river,
+// and express hops jump two piers along it, so one boat ride covers a long distance.
 const piers = [];
-for (let x = 80; x < W; x += 200) {
+[60, 290, 520, 750, 950].forEach((x, k) => {
+  const want = k % 2 ? -1 : 1, ty = riverY(x) + want * (RIVER_HALF + 30);
   let best = -1, bd = 1e9;
-  for (let i = 0; i < N; i++) { const dd = Math.abs(pts[i].x - x) + Math.abs(Math.abs(pts[i].y - riverY(pts[i].x)) - RIVER_HALF - 30); if (dd < bd) { bd = dd; best = i; } }
-  if (!piers.includes(best)) piers.push(best);
-}
-piers.sort((a, b) => pts[a].x - pts[b].x);
-const ferry = piers.slice(1).map((b, i) => [piers[i], b]);
+  for (let i = 0; i < N; i++) { if (piers.includes(i) || side(i) !== want) continue; const dd = Math.hypot(pts[i].x - x, pts[i].y - ty); if (dd < bd) { bd = dd; best = i; } }
+  if (best >= 0) piers.push(best);
+});
+const ferry = [...piers.slice(1).map((b, i) => [piers[i], b]), ...piers.slice(2).map((b, i) => [piers[i], b])];
 
 // connectivity via cab only
 const adj = Array.from({ length: N }, () => []);
