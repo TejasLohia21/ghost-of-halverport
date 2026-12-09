@@ -124,7 +124,16 @@ const MAP = {"W":1000,"H":700,"nodes":[[43,69],[102,50],[186,35],[249,35],[350,6
 
 // ===================== ENGINE START (pure game logic, no DOM) =====================
 const N = MAP.nodes.length;
-const REVEAL = [3, 8, 11, 13, 18, 24], ROUNDS = 24;
+const REVEAL = [3, 8, 11, 13, 18, 24], ROUNDS = 24;   // fallback for a game started without its own list
+// sighting rounds are drawn fresh each game: six of them, the first on round 2-4, then every 3-5 rounds, the last on 20-24
+function pickReveals() {
+  for (;;) {
+    const r = [2 + Math.floor(Math.random() * 3)];
+    while (r.length < 6) r.push(r[r.length - 1] + 3 + Math.floor(Math.random() * 3));
+    if (r[5] >= 20 && r[5] <= ROUNDS) return r;
+  }
+}
+const revOf = G => (G && Array.isArray(G.reveal) && G.reveal.length ? G.reveal : REVEAL);
 const TNAME = { cab: 'Cab', tram: 'Tram', metro: 'Metro', boat: 'Boat', shadow: 'Shadow', double: 'Double' };
 const NEED = t => t === 'ferry' ? 'boat' : t;   // ticket that rides a link of this kind
 const INSP = [['Blue', '#2f6fdf'], ['Orange', '#e07b00'], ['Purple', '#8b4fd0'], ['Teal', '#0e9aa7'], ['Rose', '#c2185b']];
@@ -160,7 +169,7 @@ function newGame(cfg) {
   const seats = [{ role: 'ghost', name: 'The Ghost', color: '#f4f2fb', ctrl: cfg.ctrl[0], pos: st[0], tk: { cab: 4, tram: 3, metro: 3, boat: 3, shadow: cfg.n, double: 2 } }];
   for (let i = 0; i < cfg.n; i++) seats.push({ role: 'insp', name: 'Inspector ' + INSP[i][0], color: INSP[i][1], ctrl: cfg.ctrl[i + 1], pos: st[i + 1], tk: { cab: 13, tram: 8, metro: 4 } });
   const occ = new Set(seats.slice(1).map(s => s.pos));
-  return { gid: Math.random().toString(36).slice(2, 8), v: 1, phase: 'play', cfg, seats, turn: 0, log: [], dblLeft: 0, seen: null,
+  return { gid: Math.random().toString(36).slice(2, 8), v: 1, phase: 'play', cfg, seats, turn: 0, reveal: pickReveals(), log: [], dblLeft: 0, seen: null,
     poss: MAP.starts.filter(p => !occ.has(p)), winner: null, why: '', feed: ['The Ghost slips into the fog. Inspectors, the hunt begins.'] };
 }
 function say(G, m) { G.feed.unshift(m); G.feed.length = Math.min(G.feed.length, 6); }
@@ -191,7 +200,7 @@ function apply(G, act) {
       s.tk.double--; G.dblLeft = 2; say(G, 'The Ghost plays a Double move!');
     }
     s.tk[act.tk]--; s.pos = act.to;
-    const round = G.log.length + 1, rev = REVEAL.includes(round);
+    const round = G.log.length + 1, rev = revOf(G).includes(round);
     G.log.push({ t: act.tk, pos: act.to, rev });
     const occ = occOf(G);
     if (rev) { G.poss = [act.to]; G.seen = { pos: act.to, round }; say(G, `Round ${round}: the Ghost is spotted at station ${act.to + 1}!`); }
@@ -220,6 +229,7 @@ function viewFor(G, dev) {
 }
 // ---- computer players ----
 function ghostAI(G) {
+  const REVEAL = revOf(G);
   const s = G.seats[0], insp = G.seats.slice(1).map(x => x.pos), occ = occOf(G);
   const near = x => { let d = 99; for (const p of insp) d = Math.min(d, DI[p * N + x]); return d; };
   const safeExits = x => adj[x].filter(e => !occ.has(e.to) && near(e.to) >= 2).length;
@@ -270,7 +280,7 @@ function inspAI(G, si) {
   }
   return best && best.act;
 }
-const ENGINE = { MAP, N, REVEAL, ROUNDS, adj, DI, legal, legalFrom, newGame, apply, viewFor, ghostAI, inspAI };
+const ENGINE = { MAP, N, REVEAL, ROUNDS, pickReveals, revOf, adj, DI, legal, legalFrom, newGame, apply, viewFor, ghostAI, inspAI };
 // ===================== ENGINE END =====================
 
 const $ = id => document.getElementById(id);
@@ -508,7 +518,7 @@ function renderStatus(V) {
   if (V && V.phase === 'lobby') { main = 'Getting the squad together'; sub = Me.dev === 'host' ? 'Pick who plays which piece, then start.' : 'Waiting for the host to start the chase.'; }
   if (V && V.phase === 'play') {
     const s = V.seats[V.turn], r = Math.min(V.log.length + (V.turn === 0 ? 1 : 0), ROUNDS);
-    const nr = REVEAL.find(x => x >= Math.max(r, 1) && x > V.log.length);
+    const nr = revOf(V).find(x => x >= Math.max(r, 1) && x > V.log.length);
     main = `Round ${r} of ${ROUNDS} · ${s.name}${myTurn(V) ? ' — your move' : ''}`;
     sub = nr ? `The Ghost surfaces on round ${nr}.` : 'No more sightings. Corner the Ghost before round 24 ends.';
   }
@@ -536,7 +546,7 @@ function homeHTML() {
 function rulesHTML(open) {
   return `<details class="card" ${open ? 'open' : ''}><summary>How to play</summary><ul>
     <li>The <b>Ghost</b> moves in secret. Each round it hands in a ticket (Cab, Tram, Metro, Boat or Shadow), and the inspectors see only the ticket type.</li>
-    <li>On rounds <b>3, 8, 11, 13, 18 and 24</b> the Ghost must surface and its station is shown.</li>
+    <li>On <b>six rounds picked at random</b> each game, ringed in the travel log from the start, the Ghost must surface and its station is shown.</li>
     <li><b>Inspectors</b> move after the Ghost. Each ticket rides one link of its colour. Two inspectors can't share a station.</li>
     <li>Only the <b>Ghost</b> can take the <b>Ferry</b>. It runs between five piers (the stations with a dashed blue ring) and covers long distances along and across the river. One hop costs a <b>Boat</b> ticket.</li>
     <li>A <b>Shadow</b> ticket rides any link, the ferry included, and hides which kind it was. A <b>Double</b> move lets the Ghost go twice in one turn.</li>
@@ -611,7 +621,7 @@ function gameHTML(V, opts) {
     act = `<div class="card"><h3>${esc(who)}…</h3><p class="mute" style="margin:0">${V.turn === 0 ? 'The Ghost is choosing a route in secret.' : 'Watch the board.'}</p></div>`;
   }
   const logCells = Array.from({ length: ROUNDS }, (_, i) => {
-    const e = V.log[i], rev = REVEAL.includes(i + 1);
+    const e = V.log[i], rev = revOf(V).includes(i + 1);
     return `<div class="slot ${rev ? 'rev' : ''} ${e ? 'used t-' + e.t : ''}" title="Round ${i + 1}${rev ? ', Ghost surfaces' : ''}"><span class="n">${i + 1}</span>${e ? (e.pos != null ? `<b>${e.pos + 1}</b>` : '') : rev ? '◉' : ''}</div>`;
   }).join('');
   const players = V.seats.map((p, i) => `<div class="p ${V.phase === 'play' && V.turn === i ? 'now' : ''}"><span class="dot" style="background:${esc(p.color)};margin-top:3px"></span><div>
@@ -727,6 +737,7 @@ function clean(d) {
     tk: Object.fromEntries(KEYS.filter(k => s && s.tk && k in s.tk).map(k => [k, Math.max(0, num(s.tk[k]) || 0)])) }));
   return { gid: txt(d.gid).slice(0, 12), v: num(d.v) || 0, phase: d.phase, cfg: { n: seats.length - 1, ctrl: seats.map(s => s.ctrl) }, seats,
     turn: Math.min(Math.max(num(d.turn) || 0, 0), seats.length - 1), dblLeft: num(d.dblLeft) || 0,
+    reveal: Array.isArray(d.reveal) ? [...new Set(d.reveal.map(num).filter(x => x >= 1 && x <= ROUNDS))].sort((a, b) => a - b).slice(0, 12) : null,
     log: (Array.isArray(d.log) ? d.log.slice(0, ROUNDS) : []).map(e => ({ t: KEYS.includes(e && e.t) ? e.t : 'cab', rev: !!(e && e.rev), pos: node(e && e.pos) })),
     seen: d.seen && node(d.seen.pos) != null ? { pos: node(d.seen.pos), round: num(d.seen.round) || 0 } : null,
     poss: (Array.isArray(d.poss) ? d.poss : []).map(node).filter(x => x != null),
