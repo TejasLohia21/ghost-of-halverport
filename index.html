@@ -79,6 +79,11 @@ input.codein{width:8.5em;min-height:44px;font-size:22px;letter-spacing:.2em;text
 .banner.ghost{background:#4b3a78}
 .banner h2{font-size:32px}
 .curtain{background:var(--shadow);color:#fff;border-radius:12px;padding:14px}
+.role{display:flex;gap:12px;align-items:center;border-radius:14px;padding:12px 14px;background:var(--band);color:#fff}
+.role .dots{display:flex;flex:none}.role .dots .dot{width:30px;height:30px;margin-right:-8px;border-width:3px}
+.role b{display:block;font:900 26px/1.05 "Big Shoulders Display",Archivo,sans-serif}
+.role span{display:block;font-size:14px;color:#cfe3dd;margin-top:2px}
+.status .you{display:inline-block;font-weight:800;color:var(--acc)}
 label.chk{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}
 label.chk input{width:20px;height:20px;accent-color:var(--acc)}
 details summary{cursor:pointer;font-weight:700;min-height:32px}
@@ -387,7 +392,7 @@ function pinsFor(V) {
   const L = $('pinL');
   if (L.dataset.gid !== V.gid + V.seats.length) { L.innerHTML = ''; L.dataset.gid = V.gid + V.seats.length; }
   const want = [];
-  V.seats.forEach((s, i) => { if (s.pos != null) want.push({ k: 's' + i, pos: s.pos, fill: s.color, label: i ? s.name.split(' ')[1][0] : 'G', ghost: !i }); });
+  V.seats.forEach((s, i) => { if (s.pos != null) want.push({ k: 's' + i + (s.ctrl === Me.dev ? 'm' : ''), mine: s.ctrl === Me.dev, pos: s.pos, fill: s.color, label: i ? s.name.split(' ')[1][0] : 'G', ghost: !i }); });
   if (V.seen && (V.seats[0].pos == null || V.seats[0].pos !== V.seen.pos)) want.push({ k: 'seen', pos: V.seen.pos, fill: 'none', label: 'R' + V.seen.round, seen: true });
   const keep = new Set(want.map(w => w.k));
   [...L.children].forEach(c => { if (!keep.has(c.dataset.k)) c.remove(); });
@@ -397,7 +402,7 @@ function pinsFor(V) {
       g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'pin'); g.dataset.k = w.k;
       g.innerHTML = w.seen
         ? `<path d="${pinPath}" fill="var(--card)" fill-opacity=".75" stroke="#4b3a78" stroke-width="2.5" stroke-dasharray="4 3"/><text y="-25" fill="#4b3a78" style="font-size:10px">${esc(w.label)}</text>`
-        : `<ellipse rx="9" ry="3" fill="#000" opacity=".25"/><path d="${pinPath}" fill="${esc(w.fill)}" stroke="${w.ghost ? '#4b3a78' : '#fff'}" stroke-width="2.5"/><text y="-25" fill="${w.ghost ? '#4b3a78' : '#fff'}">${esc(w.label)}</text>`;
+        : `<ellipse rx="9" ry="3" fill="#000" opacity=".25"/><path d="${pinPath}" fill="${esc(w.fill)}" stroke="${w.ghost ? '#4b3a78' : '#fff'}" stroke-width="2.5"/><text y="-25" fill="${w.ghost ? '#4b3a78' : '#fff'}">${esc(w.label)}</text>${w.mine ? `<circle cy="-25" r="18" fill="none" stroke="var(--acc)" stroke-width="3"/><text y="-52" fill="var(--acc)" stroke="var(--card)" stroke-width="3" paint-order="stroke" style="font-size:11px">You</text>` : ''}`;
       L.appendChild(g);
     } else if (w.seen) g.querySelector('text').textContent = w.label;
     const [x, y] = P[w.pos];
@@ -444,8 +449,29 @@ function render() {
     if (myTurn(V) && Me.lastTurnKey !== key) { Me.lastTurnKey = key; scrollToNode(V.seats[V.turn].pos); }
   }
 }
+// which pieces this device plays
+function mySeats(V) {
+  const names = ['The Ghost', ...INSP.map(x => 'Inspector ' + x[0])], cols = ['#f4f2fb', ...INSP.map(x => x[1])];
+  if (V && V.seats) return V.seats.map((s, i) => ({ i, name: s.name, color: cols[i] })).filter(x => V.seats[x.i].ctrl === Me.dev);
+  const cfg = Me.dev === 'host' ? lobby : V && V.cfg;
+  if (!cfg) return [];
+  return names.slice(0, cfg.n + 1).map((name, i) => ({ i, name, color: cols[i] })).filter(x => cfg.ctrl[x.i] === Me.dev);
+}
+const andJoin = a => { a = a.map(n => n === 'The Ghost' ? 'the Ghost' : n); return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; };
+function roleHTML(V, lobbyPhase) {
+  if (!Me.dev) return '';
+  const me = mySeats(V);
+  if (!me.length) return `<div class="role"><div><b>You are watching</b><span>None of the pieces are yours in this game.</span></div></div>`;
+  const ghost = me.some(x => x.i === 0), insp = me.some(x => x.i > 0);
+  const goal = ghost && insp ? 'You play both sides here, so hide the screen when the Ghost moves.'
+    : ghost ? 'Stay hidden until round 24. Only you can see where you are.'
+    : 'Work with the other inspectors and land on the Ghost\u2019s station to win.';
+  return `<div class="role"><div class="dots">${me.map(x => `<span class="dot" style="background:${x.color}"></span>`).join('')}</div>
+    <div><b>${lobbyPhase ? 'You\u2019ll play' : 'You are'} ${esc(andJoin(me.map(x => x.name)))}</b><span>${goal}</span></div></div>`;
+}
 function renderStatus(V) {
   let main = 'Halverport after dark', sub = 'Host a game or join your friend’s to begin.';
+  if (!V && Me.screen === 'lobby') { main = 'Getting the squad together'; sub = 'Pick who plays which piece, then start.'; }
   if (V && V.phase === 'lobby') { main = 'Getting the squad together'; sub = Me.dev === 'host' ? 'Pick who plays which piece, then start.' : 'Waiting for the host to start the chase.'; }
   if (V && V.phase === 'play') {
     const s = V.seats[V.turn], r = Math.min(V.log.length + (V.turn === 0 ? 1 : 0), ROUNDS);
@@ -454,7 +480,9 @@ function renderStatus(V) {
     sub = nr ? `The Ghost surfaces on round ${nr}.` : 'No more sightings. Corner the Ghost before round 24 ends.';
   }
   if (V && V.phase === 'over') { main = V.winner === 'insp' ? 'The inspectors win' : 'The Ghost wins'; sub = V.why; }
-  $('status').innerHTML = `${esc(main)}<small>${esc(sub)}</small>`;
+  const me = Me.dev ? mySeats(V) : [];
+  const you = me.length ? `<span class="you">You are ${esc(andJoin(me.map(x => x.name)))}</span> \u00b7 ` : '';
+  $('status').innerHTML = `${esc(main)}<small>${you}${esc(sub)}</small>`;
 }
 function netLine() {
   if (Net.kind === 'room') return 'Online play is ready. On the second device, open this same page, tap Join, and type the code.';
@@ -495,7 +523,7 @@ function lobbyHTML(V) {
   const seatRow = (nm, i) => `<div class="seat"><span class="dot" style="background:${colors[i]}"></span><span>${esc(nm)}</span>${host
     ? `<select data-seat="${i}" aria-label="${esc(nm)} played by">${['host', 'guest', 'npc'].map(c => `<option value="${c}" ${cfg.ctrl[i] === c ? 'selected' : ''} ${c === 'guest' && !Net.online ? 'disabled' : ''}>${CTRL[c]}</option>`).join('')}</select>`
     : `<b>${cfg.ctrl[i] === 'guest' ? 'You' : cfg.ctrl[i] === 'host' ? 'Host' : 'Computer'}</b>`}</div>`;
-  return `<div class="card">${host ? `<h2>Your game</h2>
+  return `${roleHTML(V, true)}<div class="card">${host ? `<h2>Your game</h2>
       ${Net.online ? `<p class="mute" style="margin:0">Game code</p><div class="code">${esc(Me.code)}</div>
       <p class="mute">${friendOn ? '✅ Your friend has joined.' : 'Waiting for your friend. ' + esc(netLine())}</p>` : `<p class="mute">${esc(netLine())}</p>`}
       <h3>Quick setups</h3><div class="presets">${PRESETS.map((p, i) => `<button class="btn" data-preset="${i}" ${!Net.online && p[2].slice(0, 3).includes('guest') ? 'disabled' : ''}><b>${p[0]}</b><br><span class="mute">${p[1]}</span></button>`).join('')}</div>
@@ -539,7 +567,7 @@ function gameHTML(V, opts) {
       <div class="tks">${Object.entries(p.tk).map(([k, n]) => `<span class="tk t-${k}">${TNAME[k]} ${n}</span>`).join('')}</div></div></div>`).join('');
   const friendOn = Date.now() - Me.friendSeen < 10000;
   const hasGuest = V.seats.some(x => x.ctrl === 'guest');
-  return `${act}
+  return `${roleHTML(V, false)}${act}
     <div class="card"><h3>The Ghost's travel log</h3><div class="log">${logCells}</div>
     <p class="mute" style="margin:6px 0 0">Ringed rounds are sightings.${mine(V, 0) || V.phase === 'over' ? ' Numbers show the Ghost’s real stations.' : ''}</p>
     ${V.phase === 'play' && !mine(V, 0) ? `<label class="chk"><input type="checkbox" id="showPoss" ${Me.showPoss ? 'checked' : ''}> Show where the Ghost could be (${V.poss.length} stations)</label>` : ''}</div>
